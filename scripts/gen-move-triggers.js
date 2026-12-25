@@ -27,9 +27,9 @@ const normalize = s => String(s == null ? '' : s).toLowerCase()
 // pointer stubs, list-style special moves, and multi-season moves.
 // Keyed by normalized move name.
 const OVERRIDES = {
-	"death's door": "When you're dying (0 HP from a killing blow)",
+	'death\'s door': 'When you\'re dying (0 HP from a killing blow)',
 	'advantage disadvantage': 'Advantage: roll an extra die and discard the lowest. Disadvantage: roll an extra die and discard the highest. They cancel out — you either have it or you don\u2019t.',
-	"seasons change": 'When spring bursts forth upon the land… when the hot days of summer settle across the land… when autumn falls and the land is ripe for harvest… when winter grips the land…',
+	'seasons change': 'When spring bursts forth upon the land… when the hot days of summer settle across the land… when autumn falls and the land is ripe for harvest… when winter grips the land…',
 	'chart a course': 'When you wish to travel to a distant place, name or describe your destination. If the route is unclear, tell the GM how you intend to reach it…',
 };
 
@@ -42,8 +42,8 @@ function firstSentence(text) {
 	let depth = 0;
 	for (let i = 0; i < text.length; i++) {
 		const c = text[i];
-		if (c === '(') depth++;
-		else if (c === ')') depth = Math.max(0, depth - 1);
+		if (c === '(') { depth++; }
+		else if (c === ')') { depth = Math.max(0, depth - 1); }
 		else if (c === '.' && depth === 0) {
 			const next = text[i + 1];
 			if (next === undefined || next === ' ') return text.slice(0, i + 1).trim();
@@ -103,9 +103,9 @@ function extractTrigger(raw) {
 
 	const paras = body.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
 	for (const p of paras) {
-		if (/^#/.test(p)) continue;                         // markdown heading
-		if (/^\*\s*\(Requires/.test(p)) continue;           // "(Requires …)" line
-		if (/^---/.test(p)) continue;                       // hr
+		if (/^#/.test(p)) { continue; }
+		if (/^\*\s*\(Requires/.test(p)) { continue; }
+		if (/^---/.test(p)) { continue; }
 		// Only the first physical line of the paragraph is the trigger/body.
 		const firstLine = p.split('\n')[0].trim();
 		if (!firstLine) continue;
@@ -118,9 +118,9 @@ function extractTrigger(raw) {
 		if (/^→|^see `/i.test(rawLine)) return { text: rawLine, full: rawLine, kind: 'pointer' };
 
 		const isWhen = /^(when|whenever|while|after|before|each time|if|once per|any time)\b/i.test(rawLine);
-		const fullBody = paras.map(p => {
-			if (/^#/.test(p) || /^\*\s*\(Requires/.test(p) || /^---/.test(p)) return '';
-			const l = p.split('\n')[0].trim();
+		const fullBody = paras.map(para => {
+			if (/^#/.test(para) || /^\*\s*\(Requires/.test(para) || /^---/.test(para)) return '';
+			const l = para.split('\n')[0].trim();
 			if (!l) return '';
 			return /^\*(?!\*)/.test(l) ? stripInline(l.replace(/^\*+/, '').replace(/\*+$/, '')) : stripInline(l);
 		}).filter(Boolean).join(' ');
@@ -145,7 +145,10 @@ function main() {
 	for (const d of fs.readdirSync(PB_DIR)) {
 		const dp = path.join(PB_DIR, d);
 		if (!fs.statSync(dp).isDirectory()) continue;
-		for (const v of readVaultDir(dp)) { v.dir = d; pbVault.push(v); }
+		for (const v of readVaultDir(dp)) {
+			v.dir = d;
+			pbVault.push(v);
+		}
 	}
 
 	const { moves, categoryNames, getCategoryLabel } = require(path.join(ROOT, 'lib/moves_data.js'));
@@ -158,11 +161,23 @@ function main() {
 
 	const add = (name, v, where) => {
 		const ov = OVERRIDE_BY_NORM[normalize(name)];
-		if (ov) { if (v) used.add(v.file); triggers[normalize(name)] = ov; flags.push({ where, name, kind: 'override', text: ov }); return; }
+		if (ov) {
+			if (v) { used.add(v.file); }
+			triggers[normalize(name)] = ov;
+			flags.push({ where, name, kind: 'override', text: ov });
+			return;
+		}
 		used.add(v.file);
 		const { text, full, kind, fullBody } = extractTrigger(v.raw);
-		if (!text) { flags.push({ where, name, kind: 'no-text' }); return; }
-		if (kind === 'pointer') { triggers[normalize(name)] = text; flags.push({ where, name, kind: 'pointer', text }); return; }
+		if (!text) {
+			flags.push({ where, name, kind: 'no-text' });
+			return;
+		}
+		if (kind === 'pointer') {
+			triggers[normalize(name)] = text;
+			flags.push({ where, name, kind: 'pointer', text });
+			return;
+		}
 		if (kind === 'passive') {
 			// Short passive moves (1–2 sentences) read fine inline, like a trigger.
 			if (countSentences(full) <= 2) {
@@ -179,7 +194,10 @@ function main() {
 	for (const c of categoryNames) {
 		for (const name of Object.keys(moves[c])) {
 			const v = coreVault.find(x => x.key === normalize(name));
-			if (!v) { flags.push({ where: 'core/' + getCategoryLabel(c), name, kind: 'no-vault' }); continue; }
+			if (!v) {
+				flags.push({ where: 'core/' + getCategoryLabel(c), name, kind: 'no-vault' });
+				continue;
+			}
 			add(name, v, 'core/' + getCategoryLabel(c));
 		}
 	}
@@ -192,7 +210,10 @@ function main() {
 			if (!v && /chronicler of stonetop/i.test(name)) v = pbVault.find(x => x.key === 'chronicler');
 			if (!v) {
 				const ov = OVERRIDE_BY_NORM[normalize(name)];
-				if (ov) { triggers[normalize(name)] = ov; flags.push({ where: k, name, kind: 'override', text: ov }); }
+				if (ov) {
+					triggers[normalize(name)] = ov;
+					flags.push({ where: k, name, kind: 'override', text: ov });
+				}
 				else { flags.push({ where: k, name, kind: 'no-vault' }); }
 				continue;
 			}
@@ -206,7 +227,8 @@ function main() {
 	// Emit the module.
 	const entries = Object.keys(triggers).sort().map(k =>
 		`\t${JSON.stringify(k)}: ${JSON.stringify(triggers[k])},`).join('\n');
-	const out = `// AUTO-GENERATED — do not edit by hand.
+	const out = `/* eslint-disable */
+// AUTO-GENERATED — do not edit by hand.
 // Source: rhune-ttrpg/RULES (moves/ + 02-playbooks/).
 // Regenerate: node scripts/gen-move-triggers.js
 //
@@ -232,14 +254,20 @@ module.exports = { TRIGGERS, triggerFor };
 	const check = process.argv.includes('--check');
 	if (check) {
 		const cur = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
-		if (cur !== out) { console.error('move_triggers.js is stale — rerun the generator.'); process.exit(1); }
+		if (cur !== out) {
+			console.error('move_triggers.js is stale — rerun the generator.');
+			process.exit(1);
+		}
 		console.log('move_triggers.js is up to date.');
 		return;
 	}
 	fs.writeFileSync(target, out);
 
 	// Report.
-	const byKind = flags.reduce((m, f) => { (m[f.kind] = m[f.kind] || []).push(f); return m; }, {});
+	const byKind = flags.reduce((m, f) => {
+		(m[f.kind] = m[f.kind] || []).push(f);
+		return m;
+	}, {});
 	console.log(`triggers written: ${Object.keys(triggers).length}`);
 	console.log(`flags: ${flags.length}`);
 	for (const kind of Object.keys(byKind)) {
