@@ -123,8 +123,8 @@ test('char list: GM can list all and sees owners + active marker', async () => {
 	const stubs = makeStubs({
 		isGuildOwner: () => true,
 		listCharacters: () => ([
-			{ id: 'c1', name: 'A', playbook: 'Seeker', owner_user_id: 'u2' },
-			{ id: 'c2', name: 'B', playbook: null, owner_user_id: 'u3' },
+			{ id: 'c1', name: 'A', owner_user_id: 'u2' },
+			{ id: 'c2', name: 'B', owner_user_id: 'u3' },
 		]),
 		getActiveCharacterId: () => 'c2',
 	});

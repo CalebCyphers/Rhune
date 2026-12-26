@@ -145,10 +145,9 @@ module.exports = {
 				const activeId = await getActiveCharacterId({ guildId: interaction.guildId, userId: interaction.user.id });
 				const lines = chars.map(c => {
 					const activeMark = c.id === activeId ? ' (active)' : '';
-					const playbookText = c.playbook ? ` (${c.playbook})` : '';
 					// GM list shows who made each character; players just see their own.
-					const ownerText = all && c.owner_user_id ? ` — <@${c.owner_user_id}>` : '';
-					return `• **${c.name}**${playbookText} — \`${c.id}\`${ownerText}${activeMark}`;
+					const ownerText = all && c.owner_user_id ? ` · <@${c.owner_user_id}>` : '';
+					return `• **${c.name}**: \`${c.id}\`${ownerText}${activeMark}`;
 				});
 
 				await replyEphemeral(interaction, { content: lines.join('\n'), ephemeral: true });
@@ -230,7 +229,7 @@ module.exports = {
 						.setStyle(ButtonStyle.Secondary),
 				);
 				await replyEphemeral(interaction, {
-					content: `⚠️ Delete **${record.name}**? This is permanent — their notes and conditions go with them.`,
+					content: `⚠️ Delete **${record.name}**? This is permanent: their notes and conditions go with them.`,
 					components: [confirmRow],
 					ephemeral: true,
 				});
@@ -492,7 +491,7 @@ module.exports = {
 		catch (err) {
 			// Log the PocketBase status/data server-side; the user gets something human.
 			console.error(err);
-			await replyEphemeral(interaction, { content: 'Something went wrong on my end — try that again. If it keeps happening, let Kaia know.', ephemeral: true });
+			await replyEphemeral(interaction, { content: 'Something went wrong on my end. Try that again. If it keeps happening, let Kaia know.', ephemeral: true });
 		}
 	},
 };
