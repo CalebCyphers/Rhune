@@ -93,6 +93,26 @@ test('schema.buildCharacterPayload: sets defaults, omits nulls', () => {
 	assert.equal(p.instinct, undefined);
 });
 
+test('schema.DEFAULT_STATS: all six stats start at 0', () => {
+	assert.deepEqual(schema.DEFAULT_STATS, { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 });
+	assert.deepEqual(Object.keys(schema.DEFAULT_STATS), schema.STAT_KEYS);
+});
+
+test('schema.buildCharacterPayload: stats are always all six (zeros by default)', () => {
+	// Missing stats -> defaults.
+	const blank = schema.buildCharacterPayload({ guildId: 'g1', ownerUserId: 'u1', name: 'Korina' });
+	assert.deepEqual(blank.stats, { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 });
+	// Explicit null -> defaults.
+	const nulled = schema.buildCharacterPayload({ guildId: 'g1', ownerUserId: 'u1', name: 'Korina', stats: null });
+	assert.deepEqual(nulled.stats, { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 });
+	// Partial stats -> defaults (a sheet is always all six).
+	const partial = schema.buildCharacterPayload({ guildId: 'g1', ownerUserId: 'u1', name: 'Korina', stats: { STR: 2 } });
+	assert.deepEqual(partial.stats, { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 });
+	// The default is a copy: mutating the payload never touches DEFAULT_STATS.
+	blank.stats.STR = 3;
+	assert.equal(schema.DEFAULT_STATS.STR, 0);
+});
+
 test('schema.buildCharacterPayload: carries assets and flavor', () => {
 	const p = schema.buildCharacterPayload({
 		guildId: 'g1', ownerUserId: 'u1', name: 'Korina',

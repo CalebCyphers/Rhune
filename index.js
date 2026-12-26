@@ -75,7 +75,6 @@ const {
 	Collection,
 	PresenceUpdateStatus,
 	Events,
-	EmbedBuilder,
 	ActionRowBuilder,
 	ButtonBuilder,
 	ButtonStyle,
@@ -89,12 +88,9 @@ const { buildNotesView, buildNotesModal, NOTES_MODAL_INPUT_ID, NOTES_INPUT_LIMIT
 const { getCharacterById } = require('./lib/characters_pb');
 const { renderCharacterSheetEmbed } = require('./lib/character_embed');
 const { buildSheetButtons } = require('./lib/sheet_buttons');
-const { TRAIT_BY_NAME } = require('./lib/traits_data');
-const { getWizard, clearWizard, selectPlaybook, selectBackground, selectInstinct, setTraitPage, setTraitSlot, clearTrait, toggleMove, setOrChoice, togglePossession, getStepInfo, advanceStep, backStep } = require('./lib/create_wizard');
-const { createCharacter, setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
+const { setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
 const { replyEphemeral, updateClearComponents, handleError, deferComponentUpdate, deferEphemeralReply } = require('./lib/interaction_helpers');
-const { lookupPlaybook, renderCharacterMoves } = require('./lib/playbooks');
-const { buildWizardStep } = require('./commands/char');
+const { renderCharacterMoves } = require('./lib/playbooks');
 const { doCharAction } = require('./lib/char_ops');
 const { isGuildOwner } = require('./lib/gm');
 const { moves } = require('./lib/moves_data');
@@ -789,137 +785,6 @@ client.on(Events.InteractionCreate, async interaction => {
 			return;
 		}
 
-		// === Creation wizard buttons ===
-		if (interaction.customId.startsWith('rhune:create:')) {
-			const wizardId = interaction.user.id;
-			const wizard = getWizard(wizardId);
-			if (!wizard) {
-				await replyEphemeral(interaction, 'No active character creation. Please start with /char create.');
-				return;
-			}
-
-			try {
-				const action = interaction.customId.replace('rhune:create:', '').split(':')[0];
-				const value = interaction.customId.split(':').slice(3).join(':');
-
-
-				switch (action) {
-				case 'pickpb':
-					selectPlaybook(wizardId, value);
-					break;
-				case 'pickbg':
-					selectBackground(wizardId, value);
-					break;
-				case 'pickinstinct':
-					selectInstinct(wizardId, value);
-					break;
-				case 'togglemove':
-					toggleMove(wizardId, value);
-					break;
-				case 'traitpage':
-					setTraitPage(wizardId, value);
-					break;
-				case 'toggletrait':
-					setTraitSlot(wizardId, 0, value);
-					break;
-				case 'cleartrait':
-					clearTrait(wizardId, value);
-					break;
-				case 'togglepossession':
-					togglePossession(wizardId, value);
-					break;
-				case 'back':
-					backStep(wizardId);
-					break;
-				case 'confirm':
-					advanceStep(wizardId);
-					break;
-				case 'finalize': {
-					await interaction.deferUpdate();
-					const state = getWizard(wizardId);
-					if (!state) {
-						await interaction.editReply({ embeds: [new EmbedBuilder().setDescription('Session expired. Please start again with /char create.')], components: [], flags: 64 });
-						return;
-					}
-
-					const rules = state.playbookData.creationRules;
-
-					// Resolve OR package choices to individual move names
-					const orGrantedMoves = [];
-					if (rules.orGroups && state.orChoices) {
-						for (const [gi, pkgName] of Object.entries(state.orChoices).filter(([, v]) => v)) {
-							const group = rules.orGroups[parseInt(gi)];
-							if (!group) continue;
-							const pkg = group.options.find(o => o.name === pkgName);
-							if (pkg && pkg.grants) {
-								pkg.grants.forEach(m => orGrantedMoves.push(m));
-							}
-						}
-					}
-
-					const allMoves = [
-						...state.grantedMoves,
-						...Object.keys(state.playbookData.startingMoves),
-						...orGrantedMoves,
-						...state.chosenMoves,
-					];
-
-					const choices = {
-						playbook: state.playbookKey,
-						background: state.background,
-						instinct: state.instinct,
-						traits: (state.chosenTraits || []).map(name => {
-							const t = TRAIT_BY_NAME[name];
-							return { name, text: t ? t.text : '', improved: false, superior: false };
-						}),
-						chosen_moves: allMoves,
-						chosen_possessions: state.chosenPossessions || [],
-					};
-
-					const maxHp = state.playbookData.creationRules?.maxHP || 20;
-
-					const record = await createCharacter({
-						guildId: state.guildId,
-						ownerUserId: state.userId,
-						name: state.name,
-						playbook: state.playbookKey,
-						hp: maxHp,
-						hpMax: maxHp,
-						xp: 0,
-						choices,
-					});
-
-					await setActiveCharacter({ guildId: state.guildId, userId: state.userId, characterId: record.id });
-
-					const embed = await renderCharacterSheetEmbed(record);
-
-					// Sheet action buttons (shared builder; includes the Rules ↗ link).
-					const components = [buildSheetButtons(record)];
-
-					await interaction.editReply({ embeds: [embed], components, flags: 64 });
-					clearWizard(wizardId);
-					return;
-				}
-				case 'cancel':
-					clearWizard(wizardId);
-					await interaction.update({
-						embeds: [new EmbedBuilder().setDescription('Character creation cancelled.')],
-						components: [],
-						flags: 64,
-					});
-					return;
-				}
-
-				const step = getStepInfo(wizardId);
-				const result = buildWizardStep(interaction, step);
-				await interaction.update({ embeds: result.embeds, components: result.components, flags: 64 });
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
 		const parsed = parsePickCharCustomId(interaction.customId);
 		if (!parsed) return;
 
@@ -1011,42 +876,6 @@ client.on(Events.InteractionCreate, async interaction => {
 				? editViews.buildTraitsEditView(updated, page)
 				: editViews.buildMovesEditView(updated, page);
 			await interaction.editReply(view);
-		}
-		catch (err) {
-			handleError(interaction, err);
-		}
-		return;
-	}
-
-	// === Creation wizard select menus ===
-	if (interaction.isStringSelectMenu() && interaction.customId.startsWith('rhune:create:')) {
-		const wizardId = interaction.user.id;
-		const wizard = getWizard(wizardId);
-		if (!wizard) {
-			await replyEphemeral(interaction, 'No active character creation. Please start with /char create.');
-			return;
-		}
-
-		try {
-
-
-			if (interaction.customId === 'rhune:create:selectmove') {
-				wizard.chosenMoves = interaction.values;
-			}
-			else if (interaction.customId.startsWith('rhune:create:picktrait:')) {
-				const slot = interaction.customId.split(':')[3];
-				setTraitSlot(wizardId, slot, interaction.values[0]);
-			}
-			else if (interaction.customId.startsWith('rhune:create:orchoice:')) {
-				const parts = interaction.customId.split(':');
-				const groupIdx = parseInt(parts[3], 10);
-				const pkgName = interaction.values[0];
-				setOrChoice(wizardId, groupIdx, pkgName);
-			}
-
-			const step = getStepInfo(wizardId);
-			const result = buildWizardStep(interaction, step);
-			await interaction.update({ embeds: result.embeds, components: result.components, flags: 64 });
 		}
 		catch (err) {
 			handleError(interaction, err);
