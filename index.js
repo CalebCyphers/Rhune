@@ -238,33 +238,6 @@ client.on(Events.InteractionCreate, async interaction => {
 		return;
 	}
 
-	// === Custom-trait edit modal: rhune:edittraitmodal:<charId> ===
-	if (interaction.isModalSubmit() && interaction.customId.startsWith('rhune:edittraitmodal:')) {
-		try {
-			await deferEphemeralReply(interaction);
-			const charId = interaction.customId.slice('rhune:edittraitmodal:'.length);
-			const record = await loadOwnedCharacter(interaction, charId);
-			if (!record) return;
-
-			const name = interaction.fields.getTextInputValue(editViews.CUSTOM_TRAIT_MODAL_NAME_ID);
-			const text = interaction.fields.getTextInputValue(editViews.CUSTOM_TRAIT_MODAL_TEXT_ID);
-			const result = editOps.addCustomTrait(record, name, text);
-			if (result.error) {
-				await interaction.editReply({ content: result.error });
-				return;
-			}
-
-			// updateCharacter returns the updated record — no re-fetch needed.
-			const updated = await updateCharacter({ id: charId, patch: result.patch });
-			const view = editViews.buildTraitsEditView(updated, 0);
-			await interaction.editReply({ ...view, content: result.message });
-		}
-		catch (err) {
-			handleError(interaction, err);
-		}
-		return;
-	}
-
 	if (interaction.isButton()) {
 		// === Roll builder buttons: rhune:rb:* ===
 		if (interaction.customId.startsWith('rhune:rb:')) {
@@ -654,36 +627,6 @@ client.on(Events.InteractionCreate, async interaction => {
 			return;
 		}
 
-		// Traits sub-view: rhune:edittraits:<charId>
-		if (interaction.customId.startsWith('rhune:edittraits:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const charId = interaction.customId.slice('rhune:edittraits:'.length);
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildTraitsEditView(record, 0));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Moves sub-view: rhune:editmoves:<charId>
-		if (interaction.customId.startsWith('rhune:editmoves:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const charId = interaction.customId.slice('rhune:editmoves:'.length);
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildMovesEditView(record, 0));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
 		// Back to main edit view: rhune:editback:<charId>
 		if (interaction.customId.startsWith('rhune:editback:')) {
 			try {
@@ -693,55 +636,6 @@ client.on(Events.InteractionCreate, async interaction => {
 				if (!record) return;
 				const { editEmbed, editComponents } = buildEditView(record);
 				await interaction.editReply({ embeds: [editEmbed], components: editComponents });
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Trait add paging: rhune:edittraitpage:<charId>:<page>
-		if (interaction.customId.startsWith('rhune:edittraitpage:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const parts = interaction.customId.split(':');
-				const charId = parts[2];
-				const page = parseInt(parts[3], 10) || 0;
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildTraitsEditView(record, page));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Move add paging: rhune:editmovepage:<charId>:<page>
-		if (interaction.customId.startsWith('rhune:editmovepage:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const parts = interaction.customId.split(':');
-				const charId = parts[2];
-				const page = parseInt(parts[3], 10) || 0;
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildMovesEditView(record, page));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Custom trait modal: rhune:edittraitcustom:<charId>
-		// NOTE: a modal must be the FIRST response, so we cannot defer here.
-		if (interaction.customId.startsWith('rhune:edittraitcustom:')) {
-			try {
-				const charId = interaction.customId.slice('rhune:edittraitcustom:'.length);
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.showModal(editViews.buildCustomTraitModal(record.id));
 			}
 			catch (err) {
 				handleError(interaction, err);
@@ -863,47 +757,6 @@ client.on(Events.InteractionCreate, async interaction => {
 
 
 	// (Move detail view retired — move names now link straight to the rules site.)
-
-	// === Edit view select menus ===
-	if (interaction.isStringSelectMenu() && interaction.customId.startsWith('rhune:edit')) {
-		try {
-			await deferComponentUpdate(interaction);
-			const parts = interaction.customId.split(':');
-			const kind = parts[1];
-			const charId = parts[2];
-			const page = parts[3] !== undefined ? (parseInt(parts[3], 10) || 0) : 0;
-
-			const record = await loadOwnedCharacter(interaction, charId);
-			if (!record) return;
-
-			const value = interaction.values[0];
-			let result;
-			if (kind === 'edittraitadd') result = editOps.addTrait(record, value);
-			else if (kind === 'edittraitdel') result = editOps.removeTrait(record, value);
-			else if (kind === 'editmoveadd') result = editOps.addMove(record, value);
-			else if (kind === 'editmovedel') result = editOps.removeMove(record, value);
-			else return;
-
-			let updated;
-			if (result.error) {
-				await interaction.followUp({ content: result.error, ephemeral: true });
-				updated = await getCharacterById({ id: charId });
-			}
-			else {
-				// updateCharacter returns the updated record — no re-fetch needed.
-				updated = await updateCharacter({ id: charId, patch: result.patch });
-			}
-
-			const view = (kind === 'edittraitadd' || kind === 'edittraitdel')
-				? editViews.buildTraitsEditView(updated, page)
-				: editViews.buildMovesEditView(updated, page);
-			await interaction.editReply(view);
-		}
-		catch (err) {
-			handleError(interaction, err);
-		}
-		return;
-	}
 
 	if (!interaction.isChatInputCommand()) return;
 
