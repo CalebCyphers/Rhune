@@ -75,9 +75,6 @@ const {
 	Collection,
 	PresenceUpdateStatus,
 	Events,
-	ActionRowBuilder,
-	ButtonBuilder,
-	ButtonStyle,
 } = require('discord.js');
 
 const { parsePickCharCustomId } = require('./lib/disambiguation');
@@ -88,9 +85,9 @@ const { buildNotesView, buildNotesModal, NOTES_MODAL_INPUT_ID, NOTES_INPUT_LIMIT
 const { getCharacterById } = require('./lib/characters_pb');
 const { renderCharacterSheetEmbed } = require('./lib/character_embed');
 const { buildSheetButtons } = require('./lib/sheet_buttons');
+const { buildAssetsView, buildAssetDetailView } = require('./lib/asset_views');
 const { setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
 const { replyEphemeral, updateClearComponents, handleError, deferComponentUpdate, deferEphemeralReply } = require('./lib/interaction_helpers');
-const { renderCharacterMoves } = require('./lib/playbooks');
 const { doCharAction } = require('./lib/char_ops');
 const { isGuildOwner } = require('./lib/gm');
 const { moves } = require('./lib/moves_data');
@@ -355,6 +352,8 @@ client.on(Events.InteractionCreate, async interaction => {
 		// the character sheet itself, each linked to its full text.)
 
 		// === Moves from sheet button ===
+		// The sheet's Moves button shows the CORE move reference (same for
+		// everyone). Asset abilities live behind the Assets button instead.
 		if (interaction.customId.startsWith('rhune:move:sheet:')) {
 			try {
 				await deferEphemeralReply(interaction);
@@ -362,24 +361,47 @@ client.on(Events.InteractionCreate, async interaction => {
 				const record = await loadOwnedCharacter(interaction, charId);
 				if (!record) return;
 
-				const browseRow = new ActionRowBuilder().addComponents(
-					new ButtonBuilder()
-						.setCustomId('rhune:move:reference')
-						.setLabel('📖 Browse All Moves')
-						.setStyle(ButtonStyle.Secondary),
-				);
-
-				// Character's own playbook moves, each linked to the rules site.
-				if (record.playbook && lookupPlaybook(record.playbook)) {
-					const embeds = renderCharacterMoves(record);
-					if (embeds) {
-						await interaction.editReply({ embeds, components: [browseRow] });
-						return;
-					}
-				}
-
-				// Fallback: no playbook — show the full move reference root.
 				const view = buildMoveReferenceRoot();
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === Assets from sheet button ===
+		// rhune:assets:<charId>: the personal layer; it lists the held assets
+		// (names linked) and gives each one its own button to read its abilities.
+		if (interaction.customId.startsWith('rhune:assets:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const charId = interaction.customId.slice('rhune:assets:'.length);
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				const view = buildAssetsView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === One asset's ability text ===
+		// rhune:asset:<charId>:<index>: the full ability text for one held asset.
+		if (interaction.customId.startsWith('rhune:asset:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const payload = interaction.customId.slice('rhune:asset:'.length);
+				const sep = payload.lastIndexOf(':');
+				const charId = sep >= 0 ? payload.slice(0, sep) : payload;
+				const index = sep >= 0 ? Number(payload.slice(sep + 1)) : NaN;
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				const view = buildAssetDetailView(record, index);
 				await interaction.editReply({ embeds: view.embeds, components: view.components });
 			}
 			catch (err) {
