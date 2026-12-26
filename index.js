@@ -85,7 +85,8 @@ const { buildNotesView, buildNotesModal, NOTES_MODAL_INPUT_ID, NOTES_INPUT_LIMIT
 const { getCharacterById } = require('./lib/characters_pb');
 const { renderCharacterSheetEmbed } = require('./lib/character_embed');
 const { buildSheetButtons } = require('./lib/sheet_buttons');
-const { buildAssetsView, buildAssetDetailView } = require('./lib/asset_views');
+const { buildAssetsView, buildAssetDetailView, buildAssetAddTypeView, buildAssetAddPickView } = require('./lib/asset_views');
+const { planAddAsset, planRemoveAsset } = require('./lib/asset_ops');
 const { setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
 const { replyEphemeral, updateClearComponents, handleError, deferComponentUpdate, deferEphemeralReply } = require('./lib/interaction_helpers');
 const { doCharAction } = require('./lib/char_ops');
@@ -354,6 +355,78 @@ client.on(Events.InteractionCreate, async interaction => {
 				if (!record) return;
 
 				const view = buildAssetsView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === Add an asset ===
+		// rhune:assetadd:<charId>                  — choose Paths/Companions/Deeds
+		// rhune:assetadd:t:<charId>:<type>         — pick an item of that type
+		// rhune:assetadd:c:<charId>:<slug>         — pick a Path category
+		// rhune:assetadd:do:<charId>:<type>:<key>  — add that asset
+		if (interaction.customId.startsWith('rhune:assetadd:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const parts = interaction.customId.split(':');
+				const op = parts.length === 3 ? null : parts[2];
+				const charId = parts.length === 3 ? parts[2] : parts[3];
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				if (!op) {
+					const view = buildAssetAddTypeView(record);
+					await interaction.editReply({ embeds: view.embeds, components: view.components });
+				}
+				else if (op === 't') {
+					const view = buildAssetAddPickView(record, parts[4]);
+					await interaction.editReply({ embeds: view.embeds, components: view.components });
+				}
+				else if (op === 'c') {
+					const view = buildAssetAddPickView(record, 'path', parts[4]);
+					await interaction.editReply({ embeds: view.embeds, components: view.components });
+				}
+				else if (op === 'do') {
+					const plan = planAddAsset(record, parts[4], parts[5]);
+					if (plan.status === 'duplicate') {
+						await replyEphemeral(interaction, 'That asset is already on your sheet.');
+						return;
+					}
+					if (plan.status === 'unknown') {
+						await replyEphemeral(interaction, 'That asset was not found.');
+						return;
+					}
+					const updated = await updateCharacter({ id: charId, patch: plan.patch });
+					const view = buildAssetsView(updated || record);
+					await interaction.editReply({ embeds: view.embeds, components: view.components });
+				}
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === Remove an asset from the sheet ===
+		// rhune:assetrm:<charId>:<index> — drop the combined-list entry at <index>.
+		if (interaction.customId.startsWith('rhune:assetrm:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const parts = interaction.customId.split(':');
+				const charId = parts[2];
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				const plan = planRemoveAsset(record, parts[3]);
+				if (plan.status !== 'ok') {
+					await replyEphemeral(interaction, 'That asset is no longer on this sheet.');
+					return;
+				}
+				const updated = await updateCharacter({ id: charId, patch: plan.patch });
+				const view = buildAssetsView(updated || record);
 				await interaction.editReply({ embeds: view.embeds, components: view.components });
 			}
 			catch (err) {
