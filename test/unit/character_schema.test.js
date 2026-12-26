@@ -44,6 +44,43 @@ test('schema.normalizeAssets: keeps well-formed entries, drops the rest', () => 
 	assert.deepEqual(a.map((x) => x.key), ['the-blademaster', 'the-beast', 'the-bonded']);
 });
 
+test('schema.normalizeUnlocked: defaults to [0] when absent or invalid', () => {
+	assert.deepEqual(schema.normalizeUnlocked(undefined), [0]);
+	assert.deepEqual(schema.normalizeUnlocked(null), [0]);
+	assert.deepEqual(schema.normalizeUnlocked('nope'), [0]);
+	assert.deepEqual(schema.normalizeUnlocked([]), [0]);
+	assert.deepEqual(schema.normalizeUnlocked(['x', -1, 1.5]), [0]);
+});
+
+test('schema.normalizeUnlocked: dedupes, sorts, drops invalid, keeps 0', () => {
+	assert.deepEqual(schema.normalizeUnlocked([2, 0, 2]), [0, 2]);
+	assert.deepEqual(schema.normalizeUnlocked([2, 1, 0]), [0, 1, 2]);
+	assert.deepEqual(schema.normalizeUnlocked(['1', 2]), [1, 2]);
+});
+
+test('schema.normalizeAsset: every held asset carries an unlocked list', () => {
+	const a = schema.normalizeAsset({ type: 'path', key: 'the-blademaster' });
+	assert.deepEqual(a.unlocked, [0]);
+	const b = schema.normalizeAsset({ type: 'path', key: 'the-blademaster', unlocked: [0, 2] });
+	assert.deepEqual(b.unlocked, [0, 2]);
+});
+
+test('schema: unlock state is per-character, joined to the catalog by key', () => {
+	// Same asset, two heroes, different progress. The record holds indices only;
+	// the shared catalog supplies the ability text.
+	const p1 = schema.buildCharacterPayload({
+		guildId: 'g1', ownerUserId: 'u1', name: 'Korina',
+		assets: [{ type: 'path', key: 'the-blademaster', unlocked: [0] }],
+	});
+	const p2 = schema.buildCharacterPayload({
+		guildId: 'g1', ownerUserId: 'u2', name: 'Vasil',
+		assets: [{ type: 'path', key: 'the-blademaster', unlocked: [0, 2] }],
+	});
+	assert.deepEqual(p1.assets[0].unlocked, [0]);
+	assert.deepEqual(p2.assets[0].unlocked, [0, 2]);
+	assert.equal(p1.assets[0].key, p2.assets[0].key);
+});
+
 test('schema.buildCharacterPayload: sets defaults, omits nulls', () => {
 	const p = schema.buildCharacterPayload({ guildId: 'g1', ownerUserId: 'u1', name: 'Korina' });
 	assert.equal(p.guild_id, 'g1');

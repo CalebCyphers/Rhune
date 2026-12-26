@@ -54,7 +54,7 @@ guild_id, owner_user_id, name          (unchanged scoping)
 stats        { STR, DEX, CON, INT, WIS, CHA }   −1…+3, fixed for life
 hp, hp_max   (hp_max default 16)
 xp           (default 0)
-assets       [ { type: 'path'|'companion', key, name, ... } ]   ← the identity layer
+assets       [ { type: 'path'|'companion', key, name, unlocked: [0, 2] } ]   ← the identity layer
 deed_assets  [ earned, unlocked in play ]
 instinct     one word (Ambition, Compassion, …)
 appearance   { age, voice, build, bearing }
