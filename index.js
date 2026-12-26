@@ -886,8 +886,6 @@ client.on(Events.InteractionCreate, async interaction => {
 						hp: maxHp,
 						hpMax: maxHp,
 						xp: 0,
-						loadCurrent: 0,
-						loadMax: 0,
 						choices,
 					});
 

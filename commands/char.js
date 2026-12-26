@@ -60,18 +60,14 @@ module.exports = {
 			.addStringOption(opt => opt.setName('target').setDescription('Character name or record id (defaults to active)').setRequired(false))
 			.addIntegerOption(opt => opt.setName('hp').setDescription('HP').setRequired(false))
 			.addIntegerOption(opt => opt.setName('hp_max').setDescription('HP max').setRequired(false))
-			.addIntegerOption(opt => opt.setName('xp').setDescription('XP').setRequired(false))
-			.addIntegerOption(opt => opt.setName('load_current').setDescription('Current load (manual)').setRequired(false))
-			.addIntegerOption(opt => opt.setName('load_max').setDescription('Max load (manual)').setRequired(false)))
+			.addIntegerOption(opt => opt.setName('xp').setDescription('XP').setRequired(false)))
 		.addSubcommand(sub => sub
 			.setName('mod')
 			.setDescription('Modify character values by deltas (owner only)')
 			.addStringOption(opt => opt.setName('target').setDescription('Character name or record id (defaults to active)').setRequired(false))
 			.addIntegerOption(opt => opt.setName('hp').setDescription('HP delta (+/-)').setRequired(false))
 			.addIntegerOption(opt => opt.setName('hp_max').setDescription('HP max delta (+/-)').setRequired(false))
-			.addIntegerOption(opt => opt.setName('xp').setDescription('XP delta (+/-)').setRequired(false))
-			.addIntegerOption(opt => opt.setName('load_current').setDescription('Load current delta (+/-)').setRequired(false))
-			.addIntegerOption(opt => opt.setName('load_max').setDescription('Load max delta (+/-)').setRequired(false)))
+			.addIntegerOption(opt => opt.setName('xp').setDescription('XP delta (+/-)').setRequired(false)))
 		.addSubcommandGroup(group => group
 			.setName('condition')
 			.setDescription('Manage character conditions')
@@ -329,13 +325,9 @@ module.exports = {
 					const hp = interaction.options.getInteger('hp');
 					const hpMax = interaction.options.getInteger('hp_max');
 					const xp = interaction.options.getInteger('xp');
-					const loadCurrent = interaction.options.getInteger('load_current');
-					const loadMax = interaction.options.getInteger('load_max');
 					if (hp !== null) patch.hp = hp;
 					if (hpMax !== null) patch.hp_max = hpMax;
 					if (xp !== null) patch.xp = xp;
-					if (loadCurrent !== null) patch.load_current = loadCurrent;
-					if (loadMax !== null) patch.load_max = loadMax;
 
 					setPending(interaction.user.id, { action: 'set', payload: { patch } });
 					await replyEphemeral(interaction, disambiguationMessage({ target: record.target, matches: record.matches, action: 'set' }));
@@ -363,17 +355,13 @@ module.exports = {
 				const hp = interaction.options.getInteger('hp');
 				const hpMax = interaction.options.getInteger('hp_max');
 				const xp = interaction.options.getInteger('xp');
-				const loadCurrent = interaction.options.getInteger('load_current');
-				const loadMax = interaction.options.getInteger('load_max');
 
 				if (hp !== null) patch.hp = hp;
 				if (hpMax !== null) patch.hp_max = hpMax;
 				if (xp !== null) patch.xp = xp;
-				if (loadCurrent !== null) patch.load_current = loadCurrent;
-				if (loadMax !== null) patch.load_max = loadMax;
 
 				if (!Object.keys(patch).length) {
-					await replyEphemeral(interaction, { content: 'Nothing to update — pass at least one option (hp, hp_max, xp, load_current, load_max).', ephemeral: true });
+					await replyEphemeral(interaction, { content: 'Nothing to update: pass at least one option (hp, hp_max, xp).', ephemeral: true });
 					return;
 				}
 
@@ -393,9 +381,7 @@ module.exports = {
 					const hp = interaction.options.getInteger('hp');
 					const hpMax = interaction.options.getInteger('hp_max');
 					const xp = interaction.options.getInteger('xp');
-					const loadCurrent = interaction.options.getInteger('load_current');
-					const loadMax = interaction.options.getInteger('load_max');
-					setPending(interaction.user.id, { action: 'mod', payload: { deltas: { hp, hp_max: hpMax, xp, load_current: loadCurrent, load_max: loadMax } } });
+					setPending(interaction.user.id, { action: 'mod', payload: { deltas: { hp, hp_max: hpMax, xp } } });
 					await replyEphemeral(interaction, disambiguationMessage({ target: record.target, matches: record.matches, action: 'mod' }));
 					return;
 				}
@@ -417,7 +403,7 @@ module.exports = {
 				}
 
 				const patch = {};
-				for (const field of ['hp', 'hp_max', 'xp', 'load_current', 'load_max']) {
+				for (const field of ['hp', 'hp_max', 'xp']) {
 					const delta = interaction.options.getInteger(field);
 					if (delta === null) continue;
 					const current = Number(record[field] ?? 0);
