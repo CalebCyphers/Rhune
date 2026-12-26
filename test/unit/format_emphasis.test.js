@@ -31,7 +31,7 @@ test('balanceEmphasis: removes only the last unmatched marker', () => {
 
 test('cutMarkdown: never returns an odd number of ** markers', () => {
 	const samples = [
-		"When you imbue a holy light with Helior's power, choose an Invocation you know and **roll +WIS.**",
+		'When you imbue a holy light with Helior\'s power, choose an Invocation you know and **roll +WIS.**',
 		'When you brandish a holy light to turn aside an attack against body, mind, or soul, **roll.**',
 		'When you take your time and calmly line up the perfect shot, either deal your damage or **pick 1:**',
 		'**Lead** with bold, then more text that runs long enough to get cut somewhere in the middle here',

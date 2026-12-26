@@ -5,6 +5,10 @@
 // URL scheme mirrors the vault: RULES/<path>.md -> /<path>.html. Rather than
 // hand-maintain a list, this script reads the vault and emits a lookup module.
 //
+// The vault was re-founded on assets (Paths, Companions, Deeds); the old
+// 02-playbooks layout is gone, so the playbook maps legitimately come out
+// empty. Everything the asset model needs lives under RULES/assets/.
+//
 // Usage:  node scripts/gen-site-links.js [vaultRULESDir]
 // Default vaultRULESDir: ../rhune-ttrpg/RULES  (relative to the repo root)
 
@@ -39,13 +43,12 @@ function read(rel) {
 	catch { return ''; }
 }
 
-// Mirror the site's slugify() so anchors match exactly.
-function slugify(s) {
+// A forgiving lookup key: lowercase, drop punctuation, collapse spaces.
+function norm(s) {
 	return String(s).toLowerCase()
-		.replace(/&amp;/g, 'and').replace(/&/g, 'and')
-		.replace(/['\u2019\u2018]/g, '')
-		.replace(/[^a-z0-9]+/g, '-')
-		.replace(/^-+|-+$/g, '') || 'section';
+		.replace(/&/g, 'and')
+		.replace(/[^a-z0-9]+/g, ' ')
+		.trim();
 }
 
 // Title-case a vault H1 (which is often ALL CAPS) the way the bot's move
@@ -57,71 +60,35 @@ function titleCase(name) {
 	}).join(' ');
 }
 
-// A forgiving lookup key: lowercase, drop punctuation, collapse spaces.
-function norm(s) {
-	return String(s).toLowerCase()
-		.replace(/&/g, 'and')
-		.replace(/[^a-z0-9]+/g, ' ')
-		.trim();
-}
-
-// Canonical key for matching a bot playbook key to a vault slug: lowercase,
-// drop a leading "the", drop non-alphanumerics. "Fox"/"the-fox"/"The Fox" -> "fox".
-function slugKey(s) {
-	return norm(s).replace(/^the\s*/, '').replace(/\s+/g, '');
-}
-
 // ---------------------------------------------------------------------------
-// Collect pages
-
-const playbookFiles = listDir('02-playbooks').filter((f) => /the-/.test(path.basename(f)));
-const playbookMoveFiles = playbookFiles.flatMap((f) =>
-	listDir(path.posix.join('02-playbooks', path.posix.basename(f, '.md'))));
+// Collect pages (current vault layout)
 
 const groups = {
 	coreMoves: listDir('moves'),
-	playbooks: playbookFiles,
-	playbookMoves: playbookMoveFiles,
 	inserts: listDir('inserts'),
-	arcanaMinor: listDir('02-playbooks/arcana/minor'),
-	arcanaMajor: listDir('02-playbooks/arcana/major'),
+	arcanaMinor: listDir('arcana/minor'),
+	arcanaMajor: listDir('arcana/major'),
 	gear: listDir('gear-and-coin'),
 	setting: listDir('setting'),
 	steading: listDir('03-homefront-keep'),
+	world: listDir('04-world'),
+	assetPaths: listDir('assets/paths'),
+	assetCompanions: listDir('assets/companions'),
+	assetDeeds: listDir('assets/deeds'),
 };
 
 const url = (rel) => `${BASE}/${rel.replace(/\.md$/, '.html')}`;
 
 // ---------------------------------------------------------------------------
-// Playbooks: key -> url, plus deep-link anchors for backgrounds / instinct
-
-// Bot playbook keys (see create_wizard PLAYBOOKS) mapped to vault slugs.
-const BOT_PLAYBOOK_KEYS = ['Blessed', 'Fox', 'Heavy', 'Judge', 'Lightbearer', 'Marshal', 'Ranger', 'Seeker', 'WouldbeHero'];
+// Playbooks: the old 02-playbooks layout is gone. The bot's asset model has no
+// playbooks, so these maps are emitted empty for backwards compatibility (any
+// stale caller still resolves to null rather than throwing).
 
 const playbookUrl = {};
 const playbookAnchors = {};
-for (const rel of groups.playbooks) {
-	const slug = path.posix.basename(rel, '.md');       // the-fox
-	const name = h1(read(rel)) || slug;                  // The Fox
-	const key = BOT_PLAYBOOK_KEYS.find((k) => slugKey(slug) === slugKey(k));
-	const u = url(rel);
-
-	if (key) playbookUrl[key] = u;
-
-	// Deep links: ### backgrounds and the instinct section.
-	const src = read(rel);
-	const backgrounds = {};
-	for (const m of src.matchAll(/^###\s+(.+?)\s*$/gm)) {
-		const h = m[1].replace(/\*\*/g, '').replace(/\*\(.*?\)\*\s*$/, '').replace(/\*.*?\*\s*$/, '').trim();
-		backgrounds[h] = `${u}#${slugify(h)}`;
-	}
-	const inst = /^##\s+Instinct\b/m.test(src) ? `${u}#instinct` : null;
-	const movesSec = /^##\s+Moves\b/m.test(src) ? `${u}#moves` : null;
-	if (key) playbookAnchors[key] = { backgrounds, instinct: inst, moves: movesSec };
-}
 
 // ---------------------------------------------------------------------------
-// Moves: normalized name -> url. Core moves + per-playbook moves.
+// Moves: normalized name -> url (core moves only; playbook moves are gone).
 
 const coreMoveUrl = {};
 for (const rel of groups.coreMoves) {
@@ -129,36 +96,11 @@ for (const rel of groups.coreMoves) {
 	coreMoveUrl[norm(name)] = url(rel);
 }
 
-// Playbook moves keyed both by "bookKey::norm(name)" and, as a fallback,
-// plain norm(name) (first playbook wins — used only when no book context).
 const playbookMoveUrl = {};
 const playbookMoveAny = {};
-for (const rel of groups.playbookMoves) {
-	const bookSlug = rel.split('/')[1];                 // the-fox
-	const name = h1(read(rel)) || path.posix.basename(rel, '.md');
-	const bookKey = BOT_PLAYBOOK_KEYS.find((k) => slugKey(k) === slugKey(bookSlug));
-	playbookMoveUrl[`${bookKey || bookSlug}::${norm(name)}`] = url(rel);
-	if (!playbookMoveAny[norm(name)]) playbookMoveAny[norm(name)] = url(rel);
-}
-
-// Legacy bot move names → canonical vault name. Keeps old saved characters
-// (and any stale references) resolving after a vault rename.
-const LEGACY_MOVE_ALIASES = {
-	'Judge::chronicler of stonetop': 'Judge::chronicler',
-};
-for (const [alias, canonical] of Object.entries(LEGACY_MOVE_ALIASES)) {
-	if (playbookMoveUrl[canonical] && !playbookMoveUrl[alias]) {
-		playbookMoveUrl[alias] = playbookMoveUrl[canonical];
-	}
-	const anyKey = alias.split('::')[1];
-	const anyCanonical = canonical.split('::')[1];
-	if (playbookMoveAny[anyCanonical] && !playbookMoveAny[anyKey]) {
-		playbookMoveAny[anyKey] = playbookMoveAny[anyCanonical];
-	}
-}
 
 // ---------------------------------------------------------------------------
-// Inserts, arcana, gear, setting, steading — normalized title -> url.
+// Inserts, arcana, gear, setting, steading, world — normalized title -> url.
 
 function titleMap(files) {
 	const map = {};
@@ -174,12 +116,34 @@ const arcanaUrl = { ...titleMap(groups.arcanaMinor), ...titleMap(groups.arcanaMa
 const gearUrl = titleMap(groups.gear);
 const settingUrl = titleMap(groups.setting);
 const steadingUrl = titleMap(groups.steading);
+const worldUrl = titleMap(groups.world);
+
+// ---------------------------------------------------------------------------
+// Assets (Paths, Companions, Deeds): catalog slug -> url.
+//
+// The asset catalog (lib/asset_catalog.js) keys assets by the vault file slug
+// (e.g. "the-blademaster"), so we key these maps the same way. URL shape:
+//   https://rhune.xyz/assets/{paths|companions|deeds}/{key}.html
+
+function assetSlugMap(files) {
+	const map = {};
+	for (const rel of files) {
+		const slug = path.posix.basename(rel, '.md');
+		map[slug] = url(rel);
+	}
+	return map;
+}
+
+const ASSET_URL = {
+	path: assetSlugMap(groups.assetPaths),
+	companion: assetSlugMap(groups.assetCompanions),
+	deed: assetSlugMap(groups.assetDeeds),
+};
 
 // ---------------------------------------------------------------------------
 // Primer anchors (the core-moves list lives in HOW-TO-PLAY; traits now live
 // in their own top-level page).
 
-const primer = read('HOW-TO-PLAY.md');
 // NOTE: GitHub Pages is case-sensitive; the primer ships as HOW-TO-PLAY.html.
 const HOW_TO_PLAY_URL = `${BASE}/HOW-TO-PLAY.html`;
 // Traits moved out of the primer into RULES/traits.md -> /traits.html.
@@ -191,6 +155,7 @@ const TRAIT_LIST_URL = `${BASE}/traits.html`;
 const j = (o) => JSON.stringify(o, null, '\t').replace(/"([^"\\]*)":/g, (m, k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? `${k}:` : `"${k}":`));
 
 const lines = [];
+lines.push('/* eslint-disable */');
 lines.push('// AUTO-GENERATED by scripts/gen-site-links.js — do not edit by hand.');
 lines.push('// Source: rhune-ttrpg/RULES (regenerate with: node scripts/gen-site-links.js)');
 lines.push('//');
@@ -222,15 +187,19 @@ lines.push(`const SETTING_URL = ${j(settingUrl)};`);
 lines.push('');
 lines.push(`const STEADING_URL = ${j(steadingUrl)};`);
 lines.push('');
+lines.push(`const WORLD_URL = ${j(worldUrl)};`);
+lines.push('');
+lines.push(`const ASSET_URL = ${j(ASSET_URL)};`);
+lines.push('');
 lines.push('// ---------------------------------------------------------------------------');
 lines.push('// Lookup helpers');
 lines.push('');
-lines.push(`function normalizeName(s) {`);
-lines.push(`\treturn String(s == null ? '' : s).toLowerCase()`);
-lines.push(`\t\t.replace(/&/g, 'and')`);
-lines.push(`\t\t.replace(/[^a-z0-9]+/g, ' ')`);
-lines.push(`\t\t.trim();`);
-lines.push(`}`);
+lines.push('function normalizeName(s) {');
+lines.push('\treturn String(s == null ? \'\' : s).toLowerCase()');
+lines.push('\t\t.replace(/&/g, \'and\')');
+lines.push('\t\t.replace(/[^a-z0-9]+/g, \' \')');
+lines.push('\t\t.trim();');
+lines.push('}');
 lines.push('');
 lines.push('/** Public site URL for a playbook (by bot key, e.g. "Fox"), or null. */');
 lines.push('function playbookUrl(key) {');
@@ -263,6 +232,13 @@ lines.push('\tif (playbookKey && PLAYBOOK_MOVE_URL[`${playbookKey}::${n}`]) retu
 lines.push('\treturn CORE_MOVE_URL[n] || PLAYBOOK_MOVE_ANY[n] || null;');
 lines.push('}');
 lines.push('');
+lines.push('/** Site URL for an asset (type: path|companion|deed; key: catalog slug), or null. */');
+lines.push('function assetUrl(type, key) {');
+lines.push('\tconst bucket = ASSET_URL[type];');
+lines.push('\tif (!bucket || !key) return null;');
+lines.push('\treturn bucket[key] || null;');
+lines.push('}');
+lines.push('');
 lines.push('/** Site URL for a trait (the primer trait list), or null. */');
 lines.push('function traitUrl(name) {');
 lines.push('\treturn name ? TRAIT_LIST_URL : null;');
@@ -278,8 +254,8 @@ lines.push('');
 lines.push('module.exports = {');
 lines.push('\tBASE, HOW_TO_PLAY_URL, TRAIT_LIST_URL,');
 lines.push('\tPLAYBOOK_URL, PLAYBOOK_ANCHORS, CORE_MOVE_URL, PLAYBOOK_MOVE_URL, PLAYBOOK_MOVE_ANY,');
-lines.push('\tINSERT_URL, ARCANA_URL, GEAR_URL, SETTING_URL, STEADING_URL,');
-lines.push('\tnormalizeName, playbookUrl, backgroundUrl, instinctUrl, playbookMovesUrl, moveUrl, traitUrl,');
+lines.push('\tINSERT_URL, ARCANA_URL, GEAR_URL, SETTING_URL, STEADING_URL, WORLD_URL, ASSET_URL,');
+lines.push('\tnormalizeName, playbookUrl, backgroundUrl, instinctUrl, playbookMovesUrl, moveUrl, assetUrl, traitUrl,');
 lines.push('\tinsertUrlFor, arcanaUrlFor, gearUrlFor,');
 lines.push('};');
 lines.push('');
@@ -296,4 +272,5 @@ console.log('playbookUrl keys:', Object.keys(playbookUrl).join(', ') || '(none)'
 console.log('playbookAnchors keys:', Object.keys(playbookAnchors).join(', ') || '(none)');
 console.log('core moves:', Object.keys(coreMoveUrl).length);
 console.log('playbook moves:', Object.keys(playbookMoveUrl).length);
+console.log('assets:', JSON.stringify(Object.fromEntries(Object.entries(ASSET_URL).map(([k, v]) => [k, Object.keys(v).length]))));
 console.log('wrote', path.relative(ROOT, OUT));

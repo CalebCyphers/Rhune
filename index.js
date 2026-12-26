@@ -75,10 +75,6 @@ const {
 	Collection,
 	PresenceUpdateStatus,
 	Events,
-	EmbedBuilder,
-	ActionRowBuilder,
-	ButtonBuilder,
-	ButtonStyle,
 } = require('discord.js');
 
 const { parsePickCharCustomId } = require('./lib/disambiguation');
@@ -89,12 +85,9 @@ const { buildNotesView, buildNotesModal, NOTES_MODAL_INPUT_ID, NOTES_INPUT_LIMIT
 const { getCharacterById } = require('./lib/characters_pb');
 const { renderCharacterSheetEmbed } = require('./lib/character_embed');
 const { buildSheetButtons } = require('./lib/sheet_buttons');
-const { TRAIT_BY_NAME } = require('./lib/traits_data');
-const { getWizard, clearWizard, selectPlaybook, selectBackground, selectInstinct, setTraitPage, setTraitSlot, clearTrait, toggleMove, setOrChoice, togglePossession, getStepInfo, advanceStep, backStep } = require('./lib/create_wizard');
-const { createCharacter, setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
+const { buildAssetsView, buildAssetDetailView } = require('./lib/asset_views');
+const { setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
 const { replyEphemeral, updateClearComponents, handleError, deferComponentUpdate, deferEphemeralReply } = require('./lib/interaction_helpers');
-const { lookupPlaybook, renderCharacterMoves } = require('./lib/playbooks');
-const { buildWizardStep } = require('./commands/char');
 const { doCharAction } = require('./lib/char_ops');
 const { isGuildOwner } = require('./lib/gm');
 const { moves } = require('./lib/moves_data');
@@ -245,33 +238,6 @@ client.on(Events.InteractionCreate, async interaction => {
 		return;
 	}
 
-	// === Custom-trait edit modal: rhune:edittraitmodal:<charId> ===
-	if (interaction.isModalSubmit() && interaction.customId.startsWith('rhune:edittraitmodal:')) {
-		try {
-			await deferEphemeralReply(interaction);
-			const charId = interaction.customId.slice('rhune:edittraitmodal:'.length);
-			const record = await loadOwnedCharacter(interaction, charId);
-			if (!record) return;
-
-			const name = interaction.fields.getTextInputValue(editViews.CUSTOM_TRAIT_MODAL_NAME_ID);
-			const text = interaction.fields.getTextInputValue(editViews.CUSTOM_TRAIT_MODAL_TEXT_ID);
-			const result = editOps.addCustomTrait(record, name, text);
-			if (result.error) {
-				await interaction.editReply({ content: result.error });
-				return;
-			}
-
-			// updateCharacter returns the updated record — no re-fetch needed.
-			const updated = await updateCharacter({ id: charId, patch: result.patch });
-			const view = editViews.buildTraitsEditView(updated, 0);
-			await interaction.editReply({ ...view, content: result.message });
-		}
-		catch (err) {
-			handleError(interaction, err);
-		}
-		return;
-	}
-
 	if (interaction.isButton()) {
 		// === Roll builder buttons: rhune:rb:* ===
 		if (interaction.customId.startsWith('rhune:rb:')) {
@@ -359,6 +325,8 @@ client.on(Events.InteractionCreate, async interaction => {
 		// the character sheet itself, each linked to its full text.)
 
 		// === Moves from sheet button ===
+		// The sheet's Moves button shows the CORE move reference (same for
+		// everyone). Asset abilities live behind the Assets button instead.
 		if (interaction.customId.startsWith('rhune:move:sheet:')) {
 			try {
 				await deferEphemeralReply(interaction);
@@ -366,24 +334,47 @@ client.on(Events.InteractionCreate, async interaction => {
 				const record = await loadOwnedCharacter(interaction, charId);
 				if (!record) return;
 
-				const browseRow = new ActionRowBuilder().addComponents(
-					new ButtonBuilder()
-						.setCustomId('rhune:move:reference')
-						.setLabel('📖 Browse All Moves')
-						.setStyle(ButtonStyle.Secondary),
-				);
-
-				// Character's own playbook moves, each linked to the rules site.
-				if (record.playbook && lookupPlaybook(record.playbook)) {
-					const embeds = renderCharacterMoves(record);
-					if (embeds) {
-						await interaction.editReply({ embeds, components: [browseRow] });
-						return;
-					}
-				}
-
-				// Fallback: no playbook — show the full move reference root.
 				const view = buildMoveReferenceRoot();
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === Assets from sheet button ===
+		// rhune:assets:<charId>: the personal layer; it lists the held assets
+		// (names linked) and gives each one its own button to read its abilities.
+		if (interaction.customId.startsWith('rhune:assets:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const charId = interaction.customId.slice('rhune:assets:'.length);
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				const view = buildAssetsView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === One asset's ability text ===
+		// rhune:asset:<charId>:<index>: the full ability text for one held asset.
+		if (interaction.customId.startsWith('rhune:asset:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const payload = interaction.customId.slice('rhune:asset:'.length);
+				const sep = payload.lastIndexOf(':');
+				const charId = sep >= 0 ? payload.slice(0, sep) : payload;
+				const index = sep >= 0 ? Number(payload.slice(sep + 1)) : NaN;
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				const view = buildAssetDetailView(record, index);
 				await interaction.editReply({ embeds: view.embeds, components: view.components });
 			}
 			catch (err) {
@@ -636,36 +627,6 @@ client.on(Events.InteractionCreate, async interaction => {
 			return;
 		}
 
-		// Traits sub-view: rhune:edittraits:<charId>
-		if (interaction.customId.startsWith('rhune:edittraits:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const charId = interaction.customId.slice('rhune:edittraits:'.length);
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildTraitsEditView(record, 0));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Moves sub-view: rhune:editmoves:<charId>
-		if (interaction.customId.startsWith('rhune:editmoves:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const charId = interaction.customId.slice('rhune:editmoves:'.length);
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildMovesEditView(record, 0));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
 		// Back to main edit view: rhune:editback:<charId>
 		if (interaction.customId.startsWith('rhune:editback:')) {
 			try {
@@ -675,55 +636,6 @@ client.on(Events.InteractionCreate, async interaction => {
 				if (!record) return;
 				const { editEmbed, editComponents } = buildEditView(record);
 				await interaction.editReply({ embeds: [editEmbed], components: editComponents });
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Trait add paging: rhune:edittraitpage:<charId>:<page>
-		if (interaction.customId.startsWith('rhune:edittraitpage:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const parts = interaction.customId.split(':');
-				const charId = parts[2];
-				const page = parseInt(parts[3], 10) || 0;
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildTraitsEditView(record, page));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Move add paging: rhune:editmovepage:<charId>:<page>
-		if (interaction.customId.startsWith('rhune:editmovepage:')) {
-			try {
-				await deferComponentUpdate(interaction);
-				const parts = interaction.customId.split(':');
-				const charId = parts[2];
-				const page = parseInt(parts[3], 10) || 0;
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.editReply(editViews.buildMovesEditView(record, page));
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
-		// Custom trait modal: rhune:edittraitcustom:<charId>
-		// NOTE: a modal must be the FIRST response, so we cannot defer here.
-		if (interaction.customId.startsWith('rhune:edittraitcustom:')) {
-			try {
-				const charId = interaction.customId.slice('rhune:edittraitcustom:'.length);
-				const record = await loadOwnedCharacter(interaction, charId);
-				if (!record) return;
-				await interaction.showModal(editViews.buildCustomTraitModal(record.id));
 			}
 			catch (err) {
 				handleError(interaction, err);
@@ -789,139 +701,6 @@ client.on(Events.InteractionCreate, async interaction => {
 			return;
 		}
 
-		// === Creation wizard buttons ===
-		if (interaction.customId.startsWith('rhune:create:')) {
-			const wizardId = interaction.user.id;
-			const wizard = getWizard(wizardId);
-			if (!wizard) {
-				await replyEphemeral(interaction, 'No active character creation. Please start with /char create.');
-				return;
-			}
-
-			try {
-				const action = interaction.customId.replace('rhune:create:', '').split(':')[0];
-				const value = interaction.customId.split(':').slice(3).join(':');
-
-
-				switch (action) {
-				case 'pickpb':
-					selectPlaybook(wizardId, value);
-					break;
-				case 'pickbg':
-					selectBackground(wizardId, value);
-					break;
-				case 'pickinstinct':
-					selectInstinct(wizardId, value);
-					break;
-				case 'togglemove':
-					toggleMove(wizardId, value);
-					break;
-				case 'traitpage':
-					setTraitPage(wizardId, value);
-					break;
-				case 'toggletrait':
-					setTraitSlot(wizardId, 0, value);
-					break;
-				case 'cleartrait':
-					clearTrait(wizardId, value);
-					break;
-				case 'togglepossession':
-					togglePossession(wizardId, value);
-					break;
-				case 'back':
-					backStep(wizardId);
-					break;
-				case 'confirm':
-					advanceStep(wizardId);
-					break;
-				case 'finalize': {
-					await interaction.deferUpdate();
-					const state = getWizard(wizardId);
-					if (!state) {
-						await interaction.editReply({ embeds: [new EmbedBuilder().setDescription('Session expired. Please start again with /char create.')], components: [], flags: 64 });
-						return;
-					}
-
-					const rules = state.playbookData.creationRules;
-
-					// Resolve OR package choices to individual move names
-					const orGrantedMoves = [];
-					if (rules.orGroups && state.orChoices) {
-						for (const [gi, pkgName] of Object.entries(state.orChoices).filter(([, v]) => v)) {
-							const group = rules.orGroups[parseInt(gi)];
-							if (!group) continue;
-							const pkg = group.options.find(o => o.name === pkgName);
-							if (pkg && pkg.grants) {
-								pkg.grants.forEach(m => orGrantedMoves.push(m));
-							}
-						}
-					}
-
-					const allMoves = [
-						...state.grantedMoves,
-						...Object.keys(state.playbookData.startingMoves),
-						...orGrantedMoves,
-						...state.chosenMoves,
-					];
-
-					const choices = {
-						playbook: state.playbookKey,
-						background: state.background,
-						instinct: state.instinct,
-						traits: (state.chosenTraits || []).map(name => {
-							const t = TRAIT_BY_NAME[name];
-							return { name, text: t ? t.text : '', improved: false, superior: false };
-						}),
-						chosen_moves: allMoves,
-						chosen_possessions: state.chosenPossessions || [],
-					};
-
-					const maxHp = state.playbookData.creationRules?.maxHP || 20;
-
-					const record = await createCharacter({
-						guildId: state.guildId,
-						ownerUserId: state.userId,
-						name: state.name,
-						playbook: state.playbookKey,
-						hp: maxHp,
-						hpMax: maxHp,
-						xp: 0,
-						loadCurrent: 0,
-						loadMax: 0,
-						choices,
-					});
-
-					await setActiveCharacter({ guildId: state.guildId, userId: state.userId, characterId: record.id });
-
-					const embed = await renderCharacterSheetEmbed(record);
-
-					// Sheet action buttons (shared builder; includes the Rules ↗ link).
-					const components = [buildSheetButtons(record)];
-
-					await interaction.editReply({ embeds: [embed], components, flags: 64 });
-					clearWizard(wizardId);
-					return;
-				}
-				case 'cancel':
-					clearWizard(wizardId);
-					await interaction.update({
-						embeds: [new EmbedBuilder().setDescription('Character creation cancelled.')],
-						components: [],
-						flags: 64,
-					});
-					return;
-				}
-
-				const step = getStepInfo(wizardId);
-				const result = buildWizardStep(interaction, step);
-				await interaction.update({ embeds: result.embeds, components: result.components, flags: 64 });
-			}
-			catch (err) {
-				handleError(interaction, err);
-			}
-			return;
-		}
-
 		const parsed = parsePickCharCustomId(interaction.customId);
 		if (!parsed) return;
 
@@ -978,83 +757,6 @@ client.on(Events.InteractionCreate, async interaction => {
 
 
 	// (Move detail view retired — move names now link straight to the rules site.)
-
-	// === Edit view select menus ===
-	if (interaction.isStringSelectMenu() && interaction.customId.startsWith('rhune:edit')) {
-		try {
-			await deferComponentUpdate(interaction);
-			const parts = interaction.customId.split(':');
-			const kind = parts[1];
-			const charId = parts[2];
-			const page = parts[3] !== undefined ? (parseInt(parts[3], 10) || 0) : 0;
-
-			const record = await loadOwnedCharacter(interaction, charId);
-			if (!record) return;
-
-			const value = interaction.values[0];
-			let result;
-			if (kind === 'edittraitadd') result = editOps.addTrait(record, value);
-			else if (kind === 'edittraitdel') result = editOps.removeTrait(record, value);
-			else if (kind === 'editmoveadd') result = editOps.addMove(record, value);
-			else if (kind === 'editmovedel') result = editOps.removeMove(record, value);
-			else return;
-
-			let updated;
-			if (result.error) {
-				await interaction.followUp({ content: result.error, ephemeral: true });
-				updated = await getCharacterById({ id: charId });
-			}
-			else {
-				// updateCharacter returns the updated record — no re-fetch needed.
-				updated = await updateCharacter({ id: charId, patch: result.patch });
-			}
-
-			const view = (kind === 'edittraitadd' || kind === 'edittraitdel')
-				? editViews.buildTraitsEditView(updated, page)
-				: editViews.buildMovesEditView(updated, page);
-			await interaction.editReply(view);
-		}
-		catch (err) {
-			handleError(interaction, err);
-		}
-		return;
-	}
-
-	// === Creation wizard select menus ===
-	if (interaction.isStringSelectMenu() && interaction.customId.startsWith('rhune:create:')) {
-		const wizardId = interaction.user.id;
-		const wizard = getWizard(wizardId);
-		if (!wizard) {
-			await replyEphemeral(interaction, 'No active character creation. Please start with /char create.');
-			return;
-		}
-
-		try {
-
-
-			if (interaction.customId === 'rhune:create:selectmove') {
-				wizard.chosenMoves = interaction.values;
-			}
-			else if (interaction.customId.startsWith('rhune:create:picktrait:')) {
-				const slot = interaction.customId.split(':')[3];
-				setTraitSlot(wizardId, slot, interaction.values[0]);
-			}
-			else if (interaction.customId.startsWith('rhune:create:orchoice:')) {
-				const parts = interaction.customId.split(':');
-				const groupIdx = parseInt(parts[3], 10);
-				const pkgName = interaction.values[0];
-				setOrChoice(wizardId, groupIdx, pkgName);
-			}
-
-			const step = getStepInfo(wizardId);
-			const result = buildWizardStep(interaction, step);
-			await interaction.update({ embeds: result.embeds, components: result.components, flags: 64 });
-		}
-		catch (err) {
-			handleError(interaction, err);
-		}
-		return;
-	}
 
 	if (!interaction.isChatInputCommand()) return;
 

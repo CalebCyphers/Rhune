@@ -14,13 +14,13 @@ function makeStubs(overrides = {}) {
 	const calls = {
 		listCharacters: [],
 		getCharacterById: [],
+		createCharacter: [],
 		setActiveCharacter: [],
 		getActiveCharacterId: [],
 		updateCharacter: [],
 		renameCharacter: [],
 		deleteCharacter: [],
 		renderCharacterSheetEmbed: [],
-		lookupPlaybook: [],
 		resolveCharacterTarget: [],
 		setPending: [],
 		disambiguationMessage: [],
@@ -32,6 +32,7 @@ function makeStubs(overrides = {}) {
 		characters_pb: {
 			listCharacters: async (args) => { calls.listCharacters.push(args); return overrides.listCharacters?.(args) ?? []; },
 			getCharacterById: async (args) => { calls.getCharacterById.push(args); return overrides.getCharacterById?.(args) ?? null; },
+			createCharacter: async (args) => { calls.createCharacter.push(args); return overrides.createCharacter?.(args) ?? { id: 'c1', guild_id: 'guild1', owner_user_id: 'user1', name: args.name, stats: args.stats }; },
 			setActiveCharacter: async (args) => { calls.setActiveCharacter.push(args); return overrides.setActiveCharacter?.(args) ?? { id: 'active1', ...args }; },
 			getActiveCharacterId: async (args) => { calls.getActiveCharacterId.push(args); return overrides.getActiveCharacterId?.(args) ?? null; },
 			updateCharacter: async (args) => { calls.updateCharacter.push(args); return overrides.updateCharacter?.(args) ?? { id: args.id, guild_id: 'guild1', owner_user_id: 'user1', stats: {}, ...args.patch }; },
@@ -40,9 +41,6 @@ function makeStubs(overrides = {}) {
 		},
 		character_embed: {
 			renderCharacterSheetEmbed: async (record) => { calls.renderCharacterSheetEmbed.push(record); return { title: `sheet:${record.name}` }; },
-		},
-		playbooks: {
-			lookupPlaybook: (key) => { calls.lookupPlaybook.push(key); return overrides.lookupPlaybook?.(key) ?? null; },
 		},
 		resolve_target: {
 			resolveCharacterTarget: async (args) => { calls.resolveCharacterTarget.push(args); return overrides.resolveCharacterTarget?.(args) ?? { kind: 'none', target: args.target }; },
@@ -78,20 +76,12 @@ async function loadCharCommandWithStubs(stubs) {
 	const restores = [];
 	restores.push(stubRequire('../../lib/characters_pb', stubs.characters_pb));
 	restores.push(stubRequire('../../lib/character_embed', stubs.character_embed));
-	restores.push(stubRequire('../../lib/playbooks', stubs.playbooks));
 	restores.push(stubRequire('../../lib/resolve_target', stubs.resolve_target));
 	restores.push(stubRequire('../../lib/disambiguation', stubs.disambiguation));
 	restores.push(stubRequire('../../lib/pending_actions', stubs.pending_actions));
 	restores.push(stubRequire('../../lib/gm', stubs.gm));
 
 	// Not used in these tests, but required by module.
-	// eslint: we use a no-op function to satisfy the import contract.
-	const noop = () => undefined;
-	restores.push(stubRequire('../../lib/create_wizard', {
-		startWizard: noop,
-		getStepInfo: () => ({ type: 'playbook_picker', playbooks: [] }),
-		selectPlaybook: noop,
-	}));
 	restores.push(stubRequire('../../lib/conditions_pb', { addCondition: async () => ({}), removeCondition: async () => ({ deleted: 0 }) }));
 
 	delete require.cache[require.resolve('../../commands/char')];
@@ -133,8 +123,8 @@ test('char list: GM can list all and sees owners + active marker', async () => {
 	const stubs = makeStubs({
 		isGuildOwner: () => true,
 		listCharacters: () => ([
-			{ id: 'c1', name: 'A', playbook: 'Seeker', owner_user_id: 'u2' },
-			{ id: 'c2', name: 'B', playbook: null, owner_user_id: 'u3' },
+			{ id: 'c1', name: 'A', owner_user_id: 'u2' },
+			{ id: 'c2', name: 'B', owner_user_id: 'u3' },
 		]),
 		getActiveCharacterId: () => 'c2',
 	});
@@ -197,6 +187,47 @@ test('char delete: asks for confirmation, does not delete yet', async () => {
 		const ids = (res.components?.[0]?.components ?? []).map(c => c.data?.custom_id ?? c.custom_id);
 		assert.ok(ids.includes('rhune:confirmdelete:c1'));
 		assert.ok(ids.includes('rhune:canceldelete:c1'));
+	}
+	finally { restoreAll(); }
+});
+
+test('char create: makes a blank sheet with default stats (no playbook option)', async () => {
+	const stubs = makeStubs();
+	const { charCmd, restoreAll } = await loadCharCommandWithStubs(stubs);
+	try {
+		const { interaction, calls } = makeInteraction({ subcommand: 'create', options: { name: 'Blank' } });
+		await charCmd.execute(interaction);
+
+		assert.equal(stubs.calls.createCharacter.length, 1);
+		const arg = stubs.calls.createCharacter[0];
+		assert.equal(arg.name, 'Blank');
+		assert.deepEqual(arg.stats, { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 });
+		assert.equal(arg.hp, 16);
+		assert.equal(arg.hpMax, 16);
+		assert.equal(arg.xp, 0);
+
+		// Not activated unless asked.
+		assert.equal(stubs.calls.setActiveCharacter.length, 0);
+
+		// Replies with the character sheet (embed + sheet buttons).
+		assertEphemeralAck(calls);
+		assert.equal(stubs.calls.renderCharacterSheetEmbed.length, 1);
+		const res = responseOf(calls);
+		assert.ok(Array.isArray(res.embeds) && res.embeds.length === 1);
+		assert.ok(Array.isArray(res.components) && res.components.length === 1);
+	}
+	finally { restoreAll(); }
+});
+
+test('char create: set_active true activates the new character', async () => {
+	const stubs = makeStubs();
+	const { charCmd, restoreAll } = await loadCharCommandWithStubs(stubs);
+	try {
+		const { interaction } = makeInteraction({ subcommand: 'create', options: { name: 'Blank', set_active: true } });
+		await charCmd.execute(interaction);
+		assert.equal(stubs.calls.createCharacter.length, 1);
+		assert.equal(stubs.calls.setActiveCharacter.length, 1);
+		assert.equal(stubs.calls.setActiveCharacter[0].characterId, 'c1');
 	}
 	finally { restoreAll(); }
 });

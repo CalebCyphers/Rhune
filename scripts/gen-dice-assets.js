@@ -12,9 +12,9 @@ const { createCanvas } = require('@napi-rs/canvas');
 const OUT = path.join(__dirname, '..', 'assets', 'dice');
 const SIZE = 128;
 
-const FILL = '#121216';          // rgb(18,18,22)
-const EDGE = '#78c8ff';          // rgb(120,200,255)
-const NUM = '#f5f5fa';           // rgb(245,245,250)
+const FILL = '#121216';
+const EDGE = '#78c8ff';
+const NUM = '#f5f5fa';
 
 const cx = SIZE / 2;
 const cy = SIZE / 2;

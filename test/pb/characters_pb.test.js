@@ -90,7 +90,7 @@ function withStubbedRunPb(pb) {
 	return { characters, restore };
 }
 
-test('characters_pb.createCharacter: defaults xp/load fields to 0 when null/undefined', async () => {
+test('characters_pb.createCharacter: defaults xp to 0 and hp_max to 16', async () => {
 	const pb = makePb();
 	const { characters, restore } = withStubbedRunPb(pb);
 	try {
@@ -99,15 +99,57 @@ test('characters_pb.createCharacter: defaults xp/load fields to 0 when null/unde
 			ownerUserId: 'u1',
 			name: 'Korina',
 			xp: null,
-			loadCurrent: undefined,
-			loadMax: null,
+			hpMax: null,
 		});
 		assert.equal(rec.guild_id, 'g1');
 		assert.equal(rec.owner_user_id, 'u1');
 		assert.equal(rec.name, 'Korina');
 		assert.equal(rec.xp, 0);
-		assert.equal(rec.load_current, 0);
-		assert.equal(rec.load_max, 0);
+		assert.equal(rec.hp_max, 16);
+		// The old Load sheet is gone (Preparation is party-wide).
+		assert.equal(rec.load_current, undefined);
+		assert.equal(rec.load_max, undefined);
+		// The dead playbook/choices blob is gone too.
+		assert.equal(rec.playbook, undefined);
+		assert.equal(rec.choices, undefined);
+	}
+	finally { restore(); }
+});
+
+test('characters_pb.createCharacter: carries the asset model', async () => {
+	const pb = makePb();
+	const { characters, restore } = withStubbedRunPb(pb);
+	try {
+		const rec = await characters.createCharacter({
+			guildId: 'g1',
+			ownerUserId: 'u1',
+			name: 'Korina',
+			stats: { STR: 2, DEX: 1, CON: 1, INT: 0, WIS: 0, CHA: -1 },
+			assets: [{ type: 'path', key: 'the-blademaster' }, { type: 'path', key: 'the-stoic' }],
+			instinct: 'Duty',
+			bond: 'Keep the old mill standing',
+		});
+		assert.deepEqual(rec.stats, { STR: 2, DEX: 1, CON: 1, INT: 0, WIS: 0, CHA: -1 });
+		assert.equal(rec.assets.length, 2);
+		assert.equal(rec.assets[0].key, 'the-blademaster');
+		assert.equal(rec.instinct, 'Duty');
+		assert.equal(rec.bond, 'Keep the old mill standing');
+	}
+	finally { restore(); }
+});
+
+test('characters_pb.createCharacter: drops malformed assets', async () => {
+	const pb = makePb();
+	const { characters, restore } = withStubbedRunPb(pb);
+	try {
+		const rec = await characters.createCharacter({
+			guildId: 'g1',
+			ownerUserId: 'u1',
+			name: 'Korina',
+			assets: [{ type: 'path', key: 'the-blademaster' }, { type: 'bogus', key: 'x' }, null, { key: 'no-type' }],
+		});
+		assert.equal(rec.assets.length, 1);
+		assert.equal(rec.assets[0].key, 'the-blademaster');
 	}
 	finally { restore(); }
 });
