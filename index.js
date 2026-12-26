@@ -85,7 +85,7 @@ const { buildNotesView, buildNotesModal, NOTES_MODAL_INPUT_ID, NOTES_INPUT_LIMIT
 const { getCharacterById } = require('./lib/characters_pb');
 const { renderCharacterSheetEmbed } = require('./lib/character_embed');
 const { buildSheetButtons } = require('./lib/sheet_buttons');
-const { buildAssetsView, buildAssetDetailView, buildAssetAddTypeView, buildAssetAddPickView } = require('./lib/asset_views');
+const { buildAssetsView, buildAssetDetailView, buildAssetAddTypeView, buildAssetAddPickView, buildAssetRemoveView, buildAssetRemoveConfirmView } = require('./lib/asset_views');
 const { planAddAsset, planRemoveAsset } = require('./lib/asset_ops');
 const { setActiveCharacter, updateCharacter, getActiveCharacterId, deleteCharacter } = require('./lib/characters_pb');
 const { replyEphemeral, updateClearComponents, handleError, deferComponentUpdate, deferEphemeralReply } = require('./lib/interaction_helpers');
@@ -95,6 +95,7 @@ const { moves } = require('./lib/moves_data');
 const { buildMoveReferenceRoot, buildMoveCategoryView } = require('./lib/move_views');
 const editOps = require('./lib/edit_ops');
 const editViews = require('./lib/edit_views');
+const { STAT_KEYS, STAT_MIN, STAT_MAX } = require('./lib/character_schema');
 
 const { pbDiagnostics } = require('./lib/pb_diagnostics');
 
@@ -400,7 +401,7 @@ client.on(Events.InteractionCreate, async interaction => {
 						return;
 					}
 					const updated = await updateCharacter({ id: charId, patch: plan.patch });
-					const view = buildAssetsView(updated || record);
+					const view = editViews.buildEditAssetsView(updated || record);
 					await interaction.editReply({ embeds: view.embeds, components: view.components });
 				}
 			}
@@ -410,9 +411,28 @@ client.on(Events.InteractionCreate, async interaction => {
 			return;
 		}
 
-		// === Remove an asset from the sheet ===
-		// rhune:assetrm:<charId>:<index> — drop the combined-list entry at <index>.
+		// === Remove an asset: pick which one ===
+		// rhune:assetrm:<charId>:<index> — open the confirm step for that entry.
 		if (interaction.customId.startsWith('rhune:assetrm:')) {
+			try {
+				await deferEphemeralReply(interaction);
+				const parts = interaction.customId.split(':');
+				const charId = parts[2];
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+
+				const view = buildAssetRemoveConfirmView(record, Number(parts[3]));
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// === Remove an asset: confirm ===
+		// rhune:assetrmdo:<charId>:<index> — actually drop the entry.
+		if (interaction.customId.startsWith('rhune:assetrmdo:')) {
 			try {
 				await deferEphemeralReply(interaction);
 				const parts = interaction.customId.split(':');
@@ -426,7 +446,7 @@ client.on(Events.InteractionCreate, async interaction => {
 					return;
 				}
 				const updated = await updateCharacter({ id: charId, patch: plan.patch });
-				const view = buildAssetsView(updated || record);
+				const view = buildAssetRemoveView(updated || record);
 				await interaction.editReply({ embeds: view.embeds, components: view.components });
 			}
 			catch (err) {
@@ -691,8 +711,103 @@ client.on(Events.InteractionCreate, async interaction => {
 
 				// updateCharacter returns the updated record — no re-fetch needed.
 				const updated = await updateCharacter({ id: charId, patch: result.patch });
-				const { editEmbed, editComponents } = buildEditView(updated);
-				await interaction.editReply({ embeds: [editEmbed], components: editComponents });
+				const view = editViews.buildMaxHpEditView(updated);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Stats view: rhune:editstats:<charId>
+		if (interaction.customId.startsWith('rhune:editstats:')) {
+			try {
+				await deferComponentUpdate(interaction);
+				const charId = interaction.customId.slice('rhune:editstats:'.length);
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+				const view = editViews.buildStatsEditView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Edit a stat: rhune:editstat:<charId>:<STAT>:<+|->
+		if (interaction.customId.startsWith('rhune:editstat:')) {
+			try {
+				await deferComponentUpdate(interaction);
+				const parts = interaction.customId.split(':');
+				const charId = parts[2];
+				const statKey = parts[3];
+				const delta = parts[4] === '+' ? 1 : -1;
+
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+				if (!STAT_KEYS.includes(statKey)) {
+					await replyEphemeral(interaction, 'That is not a stat.');
+					return;
+				}
+
+				const stats = { ...(record.stats || {}) };
+				const current = Number.isFinite(Number(stats[statKey])) ? Math.trunc(Number(stats[statKey])) : 0;
+				stats[statKey] = Math.max(STAT_MIN, Math.min(STAT_MAX, current + delta));
+
+				// updateCharacter returns the updated record — no re-fetch needed.
+				const updated = await updateCharacter({ id: charId, patch: { stats } });
+				const view = editViews.buildStatsEditView(updated);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Max HP view: rhune:editmaxhpview:<charId>
+		if (interaction.customId.startsWith('rhune:editmaxhpview:')) {
+			try {
+				await deferComponentUpdate(interaction);
+				const charId = interaction.customId.slice('rhune:editmaxhpview:'.length);
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+				const view = editViews.buildMaxHpEditView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Edit assets (inside Edit): rhune:editassets:<charId>
+		if (interaction.customId.startsWith('rhune:editassets:')) {
+			try {
+				await deferComponentUpdate(interaction);
+				const charId = interaction.customId.slice('rhune:editassets:'.length);
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+				const view = editViews.buildEditAssetsView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Remove an asset: the pick list (inside Edit): rhune:editassetrm:<charId>
+		if (interaction.customId.startsWith('rhune:editassetrm:')) {
+			try {
+				await deferComponentUpdate(interaction);
+				const charId = interaction.customId.slice('rhune:editassetrm:'.length);
+				const record = await loadOwnedCharacter(interaction, charId);
+				if (!record) return;
+				const view = buildAssetRemoveView(record);
+				await interaction.editReply({ embeds: view.embeds, components: view.components });
 			}
 			catch (err) {
 				handleError(interaction, err);

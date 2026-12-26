@@ -10,6 +10,8 @@ const {
 	buildAssetDetailView,
 	buildAssetAddTypeView,
 	buildAssetAddPickView,
+	buildAssetRemoveView,
+	buildAssetRemoveConfirmView,
 } = require('../../lib/asset_views');
 
 function makeRecord(overrides = {}) {
@@ -25,29 +27,26 @@ function makeRecord(overrides = {}) {
 	};
 }
 
-test('buildAssetsView: one button per asset, plus Add asset and Back', () => {
+test('buildAssetsView: one button per asset, plus the Back button', () => {
 	const { embeds, components } = buildAssetsView(makeRecord());
 	const buttons = components.flatMap(r => r.components);
-	// 2 assets + Add asset + Back.
-	assert.equal(buttons.length, 4);
+	// 2 assets + Back.
+	assert.equal(buttons.length, 3);
 	assert.equal(buttons[0].data.custom_id, 'rhune:asset:c1:0');
 	assert.equal(buttons[1].data.custom_id, 'rhune:asset:c1:1');
-	assert.equal(buttons[2].data.custom_id, 'rhune:assetadd:c1');
-	assert.equal(buttons[2].data.label, 'Add asset');
-	assert.equal(buttons[3].data.custom_id, 'rhune:editdone:c1');
+	assert.equal(buttons[2].data.custom_id, 'rhune:editdone:c1');
 
 	// The list links each asset name out to the rules site.
 	assert.match(embeds[0].data.description, /the-blademaster\.html/);
 	assert.match(embeds[0].data.description, /The Relentless/);
 });
 
-test('buildAssetsView: empty sheet shows a placeholder, Add asset, and Back', () => {
+test('buildAssetsView: empty sheet shows a placeholder and only Back', () => {
 	const { embeds, components } = buildAssetsView(makeRecord({ assets: [], deed_assets: [] }));
 	assert.equal(embeds[0].data.description, '_No assets yet._');
 	const buttons = components.flatMap(r => r.components);
-	assert.equal(buttons.length, 2);
-	assert.equal(buttons[0].data.custom_id, 'rhune:assetadd:c1');
-	assert.equal(buttons[1].data.custom_id, 'rhune:editdone:c1');
+	assert.equal(buttons.length, 1);
+	assert.equal(buttons[0].data.custom_id, 'rhune:editdone:c1');
 });
 
 test('buildAssetsView: deeds are listed after assets and get buttons', () => {
@@ -55,11 +54,10 @@ test('buildAssetsView: deeds are listed after assets and get buttons', () => {
 		deed_assets: [{ type: 'deed', key: 'the-vanguard', name: 'The Vanguard', unlocked: [0] }],
 	}));
 	const buttons = components.flatMap(r => r.components);
-	// 2 assets + 1 deed + Add asset + Back.
-	assert.equal(buttons.length, 5);
+	// 2 assets + 1 deed + Back.
+	assert.equal(buttons.length, 4);
 	assert.equal(buttons[2].data.custom_id, 'rhune:asset:c1:2');
-	assert.equal(buttons[3].data.custom_id, 'rhune:assetadd:c1');
-	assert.equal(buttons[4].data.custom_id, 'rhune:editdone:c1');
+	assert.equal(buttons[3].data.custom_id, 'rhune:editdone:c1');
 	assert.match(embeds[0].data.description, /deeds\/the-vanguard\.html/);
 });
 
@@ -75,10 +73,9 @@ test('buildAssetDetailView: shows all three abilities with the full text', () =>
 	assert.match(desc, /OATHBOUND BLADE/);
 	// Full text of at least one ability is present (not just the name).
 	assert.match(desc, /unstoppable/);
-	// Remove-from-sheet button, then back-to-assets.
-	assert.equal(components[0].components[0].data.custom_id, 'rhune:assetrm:c1:0');
-	assert.equal(components[0].components[0].data.label, 'Remove from sheet');
-	assert.equal(components[0].components[1].data.custom_id, 'rhune:assets:c1');
+	// Back-to-assets button only (removal lives under Edit now).
+	assert.equal(components[0].components.length, 1);
+	assert.equal(components[0].components[0].data.custom_id, 'rhune:assets:c1');
 });
 
 test('buildAssetDetailView: marks unlocked abilities, plain for locked', () => {
@@ -93,8 +90,7 @@ test('buildAssetDetailView: marks unlocked abilities, plain for locked', () => {
 test('buildAssetDetailView: unknown index degrades gracefully', () => {
 	const { embeds, components } = buildAssetDetailView(makeRecord(), 99);
 	assert.match(embeds[0].data.description, /no longer on this sheet/i);
-	assert.equal(components[0].components[0].data.custom_id, 'rhune:assetrm:c1:99');
-	assert.equal(components[0].components[1].data.custom_id, 'rhune:assets:c1');
+	assert.equal(components[0].components[0].data.custom_id, 'rhune:assets:c1');
 });
 
 test('buildAssetDetailView: unknown catalog key still renders a view', () => {
@@ -102,7 +98,7 @@ test('buildAssetDetailView: unknown catalog key still renders a view', () => {
 	const { embeds, components } = buildAssetDetailView(rec, 0);
 	assert.match(embeds[0].data.title, /Homebrew Thing/);
 	assert.match(embeds[0].data.description, /No ability text found/i);
-	assert.equal(components[0].components[1].data.custom_id, 'rhune:assets:c1');
+	assert.equal(components[0].components[0].data.custom_id, 'rhune:assets:c1');
 });
 
 test('buildAssetAddTypeView: Paths, Companions, Deeds, and Back to sheet', () => {
@@ -113,7 +109,7 @@ test('buildAssetAddTypeView: Paths, Companions, Deeds, and Back to sheet', () =>
 		'rhune:assetadd:t:c1:path',
 		'rhune:assetadd:t:c1:companion',
 		'rhune:assetadd:t:c1:deed',
-		'rhune:assets:c1',
+		'rhune:editassets:c1',
 	]);
 	assert.deepEqual(buttons.map(b => b.data.label), ['Paths', 'Companions', 'Deeds', 'Back to sheet']);
 });
@@ -166,4 +162,34 @@ test('buildAssetAddPickView: deed list (16 deeds fit in 5 rows)', () => {
 	assert.ok(buttons.some(b => b.data.custom_id === 'rhune:assetadd:do:c1:deed:the-vanguard'));
 	assert.equal(buttons[buttons.length - 1].data.custom_id, 'rhune:assetadd:c1');
 	assert.match(embeds[0].data.description, /assets\/deeds\/the-vanguard\.html/);
+});
+
+test('buildAssetRemoveView: one button per asset, plus Back to the edit-assets menu', () => {
+	const { embeds, components } = buildAssetRemoveView(makeRecord({
+		deed_assets: [{ type: 'deed', key: 'the-vanguard', name: 'The Vanguard', unlocked: [0] }],
+	}));
+	assert.match(embeds[0].data.title, /Remove an asset/);
+	const buttons = components.flatMap(r => r.components);
+	// 2 assets + 1 deed + Back.
+	assert.equal(buttons.length, 4);
+	assert.equal(buttons[0].data.custom_id, 'rhune:assetrm:c1:0');
+	assert.equal(buttons[2].data.custom_id, 'rhune:assetrm:c1:2');
+	assert.equal(buttons[3].data.custom_id, 'rhune:editassets:c1');
+	for (const b of buttons.slice(0, 3)) assert.equal(b.data.style, 4);
+});
+
+test('buildAssetRemoveConfirmView: Remove and Cancel, wired to the index', () => {
+	const { embeds, components } = buildAssetRemoveConfirmView(makeRecord(), 1);
+	assert.match(embeds[0].data.title, /Remove The Relentless\?/);
+	const buttons = components[0].components;
+	assert.equal(buttons[0].data.custom_id, 'rhune:assetrmdo:c1:1');
+	assert.equal(buttons[0].data.label, 'Remove');
+	assert.equal(buttons[1].data.custom_id, 'rhune:editassetrm:c1');
+	assert.equal(buttons[1].data.label, 'Cancel');
+});
+
+test('buildAssetRemoveConfirmView: unknown index degrades to a Back button', () => {
+	const { embeds, components } = buildAssetRemoveConfirmView(makeRecord(), 99);
+	assert.match(embeds[0].data.description, /no longer on this sheet/i);
+	assert.equal(components[0].components[0].data.custom_id, 'rhune:editassets:c1');
 });

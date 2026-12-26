@@ -61,8 +61,12 @@ test('character_embed: leads with assets, links the name, shows stats and HP', a
 		// The first field is Assets (the sheet leads with assets).
 		assert.equal(data.fields[0].name, 'Assets');
 
-		// Stats line: all six, signed.
-		assert.equal(byName.Stats, 'STR +2 · DEX +1 · CON +1 · INT +0 · WIS +0 · CHA -1');
+		// Stats: three lines, paired by the debility that hits them. The marked
+		// debility's pair is bolded.
+		assert.equal(
+			byName.Stats,
+			'**Weakened** STR +2 · DEX +1\nDazed INT +0 · WIS +0\nMiserable CON +1 · CHA -1',
+		);
 
 		// Inline trio.
 		assert.equal(byName.HP, '`12/16`');
@@ -82,7 +86,10 @@ test('character_embed: empty assets show the placeholder, stats default to zeros
 		const byName = Object.fromEntries((embed.data.fields || []).map(f => [f.name, f.value]));
 
 		assert.equal(byName.Assets, '_none yet_');
-		assert.equal(byName.Stats, 'STR +0 · DEX +0 · CON +0 · INT +0 · WIS +0 · CHA +0');
+		assert.equal(
+			byName.Stats,
+			'**Weakened** STR +0 · DEX +0\nDazed INT +0 · WIS +0\nMiserable CON +0 · CHA +0',
+		);
 	}
 	finally { restoreAll(); }
 });
