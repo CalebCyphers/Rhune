@@ -29,9 +29,16 @@ function listDir(rel) {
 	if (!fs.existsSync(abs)) return [];
 	return fs.readdirSync(abs)
 		.filter((f) => f.endsWith('.md') && f !== '_index.md')
-		.sort()
-		.map((f) => path.posix.join(rel, f));
+		.map((f) => path.posix.join(rel, f))
+		.filter((p) => !EXCLUDE.has(p))
+		.sort();
 }
+
+// Files kept in the vault but not published on the site, so the bot must not
+// link to them. Keep in sync with the website's build.js EXCLUDE.
+const EXCLUDE = new Set([
+	'04-world/holding-creation.md',
+]);
 
 function h1(src) {
 	const m = String(src || '').match(/^#\s+(.+?)\s*$/m);
