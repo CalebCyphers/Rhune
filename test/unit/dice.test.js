@@ -6,12 +6,8 @@ const assert = require('node:assert/strict');
 const {
 	parseDiceExpr,
 	rollExpr,
-	rollPool,
-	poolFromRolls,
-	rollCommunity,
 	applyAdvDis,
 	rollDie,
-	POOL_MAX,
 } = require('../../lib/dice');
 
 function assertInRange(n, min, max, msg) {
@@ -85,88 +81,6 @@ function assertInRange(n, min, max, msg) {
 	const { kept, droppedIndex } = applyAdvDis([2, 5, 6], 'normal');
 	assert.deepStrictEqual(kept, [2, 5, 6]);
 	assert.equal(droppedIndex, null);
-}
-
-// ── Pool rolls (push your luck) ──────────────────────────────
-{
-	const r = rollPool({ count: 3 });
-	assert.equal(r.type, 'pool');
-	assert.equal(r.count, 3);
-	assert.equal(r.sides, 6);
-	assert.equal(r.mode, 'normal');
-	assert.equal(r.rolls.length, 3);
-	assert.equal(r.kept.length, 3);
-	r.rolls.forEach(v => assertInRange(v, 1, 6));
-
-	// Band invariants
-	assert.equal(r.ones, r.kept.filter(v => v === 1).length);
-	assert.equal(r.sixes, r.kept.filter(v => v === 6).length);
-	assert.equal(r.bust, r.ones > 0);
-	if (r.bust) assert.equal(r.band, 'bust');
-	else if (r.sixes > 0) assert.equal(r.band, 'success6');
-	else assert.equal(r.band, 'success');
-}
-
-{
-	// advantage rolls one extra die but the pool size stays put
-	const r = rollPool({ count: 3, mode: 'adv' });
-	assert.equal(r.count, 3);
-	assert.equal(r.rolls.length, 4);
-	assert.equal(r.kept.length, 3);
-	assert.notEqual(r.droppedIndex, null);
-}
-
-{
-	// pool size bounds
-	assert.throws(() => rollPool({ count: 0 }), /Invalid pool size/);
-	assert.throws(() => rollPool({ count: POOL_MAX + 1 }), /Invalid pool size/);
-	assert.throws(() => rollPool({ count: 2, mode: 'bogus' }), /Invalid mode/);
-}
-
-// ── poolFromRolls (used by the reroll) ───────────────────────
-{
-	// a reroll that clears the 1 becomes a clean success
-	const r = poolFromRolls([5, 3, 6]);
-	assert.equal(r.bust, false);
-	assert.equal(r.ones, 0);
-	assert.equal(r.sixes, 1);
-	assert.equal(r.band, 'success6');
-	assert.equal(r.count, 3);
-}
-{
-	const r = poolFromRolls([1, 4]);
-	assert.equal(r.bust, true);
-	assert.equal(r.ones, 1);
-	assert.equal(r.band, 'bust');
-}
-
-// ── Community rolls (Nd6, take highest) ──────────────────────
-{
-	const r = rollCommunity({ count: 3 });
-	assert.equal(r.type, 'community');
-	assert.equal(r.count, 3);
-	assert.equal(r.spent, false);
-	assert.equal(r.rolls.length, 3);
-	r.rolls.forEach(v => assertInRange(v, 1, 6));
-	assert.equal(r.result, Math.max(...r.rolls));
-	assert.equal(r.rolls[r.resultIndex], r.result);
-	const expectedBand = r.result === 6 ? 'best' : (r.result >= 4 ? 'mixed' : 'bad');
-	assert.equal(r.band, expectedBand);
-}
-
-{
-	// a spent community (0) rolls 2d6 and takes the lowest
-	const r = rollCommunity({ count: 0 });
-	assert.equal(r.spent, true);
-	assert.equal(r.rolls.length, 2);
-	assert.equal(r.result, Math.min(...r.rolls));
-}
-
-{
-	// disadvantage takes the lowest of the extra die
-	const r = rollCommunity({ count: 3, mode: 'dis' });
-	assert.equal(r.rolls.length, 4);
-	assert.equal(r.result, Math.min(...r.rolls));
 }
 
 // ── rollDie bounds ───────────────────────────────────────────
