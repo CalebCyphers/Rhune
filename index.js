@@ -127,6 +127,8 @@ async function loadOwnedCharacter(interaction, charId) {
 	return record;
 }
 
+const { getRealmById, deleteRealm } = require('./lib/realms_pb');
+
 const client = new Client({
 	intents: [
 		GatewayIntentBits.Guilds,
@@ -862,6 +864,41 @@ client.on(Events.InteractionCreate, async interaction => {
 
 		// Cancel character deletion: rhune:canceldelete:<charId>
 		if (interaction.customId.startsWith('rhune:canceldelete:')) {
+			try {
+				await interaction.update({ content: 'Deletion cancelled — nothing was deleted.', embeds: [], components: [] });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Confirm realm deletion: rhune:realmdel:<realmId>
+		if (interaction.customId.startsWith('rhune:realmdel:')) {
+			try {
+				await deferComponentUpdate(interaction);
+				const realmId = interaction.customId.slice('rhune:realmdel:'.length);
+				const realm = await getRealmById({ id: realmId, guildId: interaction.guildId });
+				if (!realm) {
+					await replyEphemeral(interaction, 'That realm is not from this server.');
+					return;
+				}
+				const isGm = await isGuildOwner(interaction, interaction.user.id);
+				if (!isGm) {
+					await replyEphemeral(interaction, 'Only the guild owner (the GM) can delete the realm.');
+					return;
+				}
+				await deleteRealm({ id: realm.id });
+				await interaction.editReply({ content: `Deleted the realm **${realm.name}**.`, embeds: [], components: [] });
+			}
+			catch (err) {
+				handleError(interaction, err);
+			}
+			return;
+		}
+
+		// Cancel realm deletion: rhune:realmcancel:<realmId>
+		if (interaction.customId.startsWith('rhune:realmcancel:')) {
 			try {
 				await interaction.update({ content: 'Deletion cancelled — nothing was deleted.', embeds: [], components: [] });
 			}
