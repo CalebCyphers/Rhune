@@ -5,6 +5,9 @@
 // We read the canonical vault files (stat-less rules), match them to the
 // bot's move names, and emit a name → trigger map.
 //
+// Only the core moves in lib/moves_data.js need triggers (the move reference
+// is the only consumer). Playbook moves were retired with the asset model.
+//
 // Moves that have no "when" (passive/permanent) still render their text when
 // it's short (1–2 sentences) — e.g. "Increase your max HP by 4." Longer
 // passives are left out (name + site link only).
@@ -18,7 +21,6 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const VAULT = path.resolve(ROOT, '../rhune-ttrpg/RULES');
 const CORE_DIR = path.join(VAULT, 'moves');
-const PB_DIR = path.join(VAULT, '02-playbooks');
 
 const normalize = s => String(s == null ? '' : s).toLowerCase()
 	.replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -141,19 +143,8 @@ function readVaultDir(dir) {
 
 function main() {
 	const coreVault = readVaultDir(CORE_DIR);
-	const pbVault = [];
-	for (const d of fs.readdirSync(PB_DIR)) {
-		const dp = path.join(PB_DIR, d);
-		if (!fs.statSync(dp).isDirectory()) continue;
-		for (const v of readVaultDir(dp)) {
-			v.dir = d;
-			pbVault.push(v);
-		}
-	}
 
 	const { moves, categoryNames, getCategoryLabel } = require(path.join(ROOT, 'lib/moves_data.js'));
-	const pbmod = require(path.join(ROOT, 'lib/playbooks.js'));
-	const PB_KEYS = ['Blessed', 'Fox', 'Heavy', 'Judge', 'Lightbearer', 'Marshal', 'Ranger', 'Seeker', 'WouldbeHero'];
 
 	const triggers = {};
 	const flags = [];
@@ -201,35 +192,13 @@ function main() {
 			add(name, v, 'core/' + getCategoryLabel(c));
 		}
 	}
-	for (const k of PB_KEYS) {
-		const p = pbmod.lookupPlaybook(k);
-		if (!p) continue;
-		for (const name of Object.keys(p.allMoves || {})) {
-			const clean = name.replace(/\s*★\s*$/, '');
-			let v = pbVault.find(x => x.key === normalize(clean));
-			if (!v && /chronicler of stonetop/i.test(name)) v = pbVault.find(x => x.key === 'chronicler');
-			if (!v) {
-				const ov = OVERRIDE_BY_NORM[normalize(name)];
-				if (ov) {
-					triggers[normalize(name)] = ov;
-					flags.push({ where: k, name, kind: 'override', text: ov });
-				}
-				else { flags.push({ where: k, name, kind: 'no-vault' }); }
-				continue;
-			}
-			add(name, v, k);
-		}
-	}
-
-	// Vault files not used by any bot move (dedupe: shared copies).
-	const unused = [...coreVault, ...pbVault].filter(v => !used.has(v.file) && !coreVault.includes(v));
 
 	// Emit the module.
 	const entries = Object.keys(triggers).sort().map(k =>
 		`\t${JSON.stringify(k)}: ${JSON.stringify(triggers[k])},`).join('\n');
 	const out = `/* eslint-disable */
 // AUTO-GENERATED — do not edit by hand.
-// Source: rhune-ttrpg/RULES (moves/ + 02-playbooks/).
+// Source: rhune-ttrpg/RULES/moves/.
 // Regenerate: node scripts/gen-move-triggers.js
 //
 // Each entry is a move's opening "when…" trigger, keyed by normalized name
@@ -274,8 +243,6 @@ module.exports = { TRIGGERS, triggerFor };
 		console.log(`\n--- ${kind} (${byKind[kind].length}) ---`);
 		byKind[kind].forEach(f => console.log(`  ${f.where} / ${f.name}${f.text ? '  => ' + f.text.slice(0, 70) : ''}`));
 	}
-	console.log(`\n--- unused vault files (${unused.length}) ---`);
-	unused.forEach(v => console.log('  ' + path.relative(PB_DIR, v.file)));
 }
 
 main();
