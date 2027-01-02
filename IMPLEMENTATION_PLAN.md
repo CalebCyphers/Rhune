@@ -1,104 +1,69 @@
-# Rhunebot Implementation Plan (v0.2 — codebase-aware)
+# Rhunebot — Implementation Plan
 
-This plan is tailored to the current `Rhune` repo:
-- Node + `discord.js` v14
-- CommonJS (`type: commonjs`)
-- Slash commands loaded from `/commands/*.js` exporting `{ data, execute }`
-- Commands currently **deployed globally on startup** via `Routes.applicationCommands(CLIENT_ID)`
+*Current as of 2027-01-01. Supersedes the v0.2 plan (SQLite-era), which is kept
+in git history.*
 
-The goal of Phase 0 is to make development fast, repeatable, and safe (feature branches + PRs).
+## What this is
 
----
+Rhunebot is a Discord bot for **async, play-by-post** play of the *Rhune* TTRPG.
+It tracks the character sheet and the realm, rolls dice, and serves the move
+reference.
 
-## Phase 0 — Make it Dev-Friendly (first PR)
+**Stack:** discord.js v14 + PocketBase. Node, CommonJS. Deployed on Fly.io
+(`rhune-bot`).
 
-### Goals
-- Faster command iteration (guild-scoped deploy in dev)
-- Clear env/config expectations
-- Working `lint` and non-failing `test` script
-- Minimal runbook in README
+**The bot mirrors the rules, it doesn't lead them.** The rules live in the
+`rhune-ttrpg` vault; when they move, the bot follows.
 
-### Steps
+## Architecture
 
-#### 0.1 Document & standardize environment variables
-- Add `.env.example` with:
-  - `BOT_TOKEN`
-  - `CLIENT_ID`
-  - `BOT_STATUS`
-  - `GUILD_ID` (optional; when set, commands deploy to a single guild)
+- **Slash commands** — `commands/*.js`, each exporting `{ data, execute }`.
+  Registered on startup (`Routes.applicationCommands`, or guild-scoped when
+  `GUILD_ID` is set).
+- **Library layer** — `lib/*.js`. Records + persistence (`*_pb.js`), schemas,
+  embed/view builders, the dice engine, the move data, and generated data.
+- **State** — PocketBase, one shared instance for all guilds. No local DB.
+  See `README.md` for the collection list.
+- **Generated data** — `lib/asset_catalog.js`, `lib/move_triggers.js`,
+  `lib/site_links.js`, and the dice images come from `scripts/gen-*.js`, which
+  read the rules vault. Don't hand-edit; regenerate.
+- **Tests** — `test/`, Node's built-in runner. CI runs lint + test on PRs and
+  on `main`.
 
-#### 0.2 Improve command deployment behavior
-- In `index.js` deploy commands:
-  - If `process.env.GUILD_ID` is set → deploy to `Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID)`
-  - Else → deploy globally as it currently does
-- Add clear logging indicating where commands were deployed.
+## Where it stands
 
-#### 0.3 Add/adjust npm scripts
-- Add:
-  - `lint`: run eslint
-  - `dev`: run bot with `NODE_ENV=development` (or just `node index.js` with dev env)
-- Fix `test` to not fail by default (replace placeholder exit 1). Options:
-  - Temporary: `node -e "console.log('no tests yet')"`
-  - Or introduce a test runner (Vitest/Jest) in Phase 1.
+The **B1–B4 rebuild is done** (the `feat/b2-realm-sheet` line of work). See
+`BUILD-BRIEF.md` for the brief and `BOT-SCOPE.md` in the vault for the scope.
 
-#### 0.4 Add lightweight README runbook
-- How to create a Discord app + bot token
-- Required env vars
-- How slash command deployment works (global vs guild)
-- How to run locally
+- **B1 — Character model on assets.** ✅ Playbooks, traits, and `traits_data`
+  are gone. The character record is asset-shaped; the sheet and the add/remove
+  asset flow are live.
+- **B2 — The realm sheet.** ✅ `/realm` (create · sheet · set/mod · debilities ·
+  lists), one realm per guild, GM-tracked.
+- **B3 — Moves refresh.** ✅ The three missing moves (Aid · Struggle as One ·
+  Persuade-vs-PCs) are in; "steading" is swept to "realm"; the trigger
+  generator points at the current vault layout.
+- **B4 — Dice.** ✅ The retired pool/community engine is gone; a multi-die roll
+  shows its sum so the band reads at a glance.
 
-#### 0.5 (Optional but recommended) CI smoke check
-- GitHub Action:
-  - `npm ci`
-  - `npm run lint`
-  - `npm test`
+**The v1 bar** (Kaia, 2026-12-24): character sheet (on assets) + realm sheet +
+rolls + moves. That bar is met.
 
-### Definition of done
-- A new contributor can:
-  1) copy `.env.example` → `.env`
-  2) set `GUILD_ID`
-  3) run `npm run dev`
-  4) see commands appear quickly in that guild
+## Open items
 
----
+- **Deploy the rebuilt bot.** The live bot runs the pre-rebuild rules. The B1–B4
+  work is on a branch, not yet deployed.
+- **Create `rhune_realms` by hand** on the hosted PocketBase before `/realm`
+  works live. There is no migration tooling — the schema is applied manually.
+  Fields: `guild_id` (text), `name` (text), `stats` (json), `surplus` (number),
+  `debilities` (json), and `resources` / `fortifications` / `holdings` /
+  `improvements` / `residents` (json).
+- **The deployed-bot rule gap.** Until the rebuild ships, the bot disagrees with
+  the site on the realm and the moves. A known, chosen gap.
 
-## Phase 1 — Dice Engine Library + `/roll` + `/fate` (second PR)
+## Conventions
 
-### Steps
-- Create `lib/dice/` with minimal parser/evaluator.
-- Add PbtA roll helpers (2d6 + stat; adv/dis).
-- Add `commands/roll.js` and `commands/fate.js`.
-
----
-
-## Phase 2 — Roll Presentation + Roll Logging (third PR)
-
-- Standard embed formatting helpers.
-- Add SQLite-backed roll logs with rollId.
-
----
-
-## Phase 3 — Storage Layer + Character Model Skeleton (fourth PR)
-
-- SQLite storage layer + migrations.
-- `/pc` commands for create/show/set/hp/xp/debilities.
-
----
-
-## Phase 4 — Move Definitions + `/move roll` MVP (fifth PR)
-
-- Move definitions stored in repo (markdown + YAML frontmatter suggested).
-- `/move show` + `/move roll` with global miss XP.
-
----
-
-## Phase 5 — Burn Brightly + Hold Currencies (sixth PR)
-
-- Link roll logs and allow spending XP to modify a roll.
-- Generic hold/spend currencies.
-
----
-
-## Phase 6+ — Companions/Followers, Inventory/Supplies, Steading, Arcana, Rules Search
-
-Sequenced based on play needs.
+- **Feature branches + PRs.** `main` is protected and deploys.
+- **Generated files are regenerated, not edited.**
+- **The `chance` library is the only RNG.**
+- **No local database.** PocketBase is the source of truth.
