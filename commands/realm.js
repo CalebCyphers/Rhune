@@ -40,7 +40,7 @@ function buildRealmButtons() {
 		new ButtonBuilder()
 			.setLabel('Rules ↗')
 			.setStyle(ButtonStyle.Link)
-			.setURL(siteLinks.REALM_SHEET_URL),
+			.setURL(siteLinks.REALM_RULES_URL),
 	);
 	return row;
 }

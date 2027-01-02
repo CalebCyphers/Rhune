@@ -148,7 +148,7 @@ test('buildAssetAddPickView: companion list', () => {
 	assert.equal(buttons.length, 10);
 	assert.ok(buttons.some(b => b.data.custom_id === 'rhune:assetadd:do:c1:companion:the-wisp'));
 	assert.equal(buttons[buttons.length - 1].data.custom_id, 'rhune:assetadd:c1');
-	assert.match(embeds[0].data.description, /assets\/companions\/the-wisp\.html/);
+	assert.match(embeds[0].data.description, /assets\/followers\/the-wisp\.html/);
 });
 
 test('buildAssetAddPickView: deed list (16 deeds fit in 5 rows)', () => {
