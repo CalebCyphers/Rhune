@@ -80,7 +80,7 @@ const groups = {
 	steading: listDir('03-homefront-keep'),
 	world: listDir('04-world'),
 	assetPaths: listDir('assets/paths'),
-	assetCompanions: listDir('assets/companions'),
+	assetCompanions: listDir('assets/followers'),
 	assetDeeds: listDir('assets/deeds'),
 };
 
@@ -155,6 +155,9 @@ const ASSET_URL = {
 const HOW_TO_PLAY_URL = `${BASE}/HOW-TO-PLAY.html`;
 // Traits moved out of the primer into RULES/traits.md -> /traits.html.
 const TRAIT_LIST_URL = `${BASE}/traits.html`;
+// The realm overview: what the realm is and what its numbers do. This is the
+// target of the realm sheet's Rules ↗ button (not the sheet itself).
+const REALM_RULES_URL = `${BASE}/03-homefront-keep/the-realm.html`;
 
 // ---------------------------------------------------------------------------
 // Emit
@@ -173,6 +176,7 @@ lines.push(`const BASE = '${BASE}';`);
 lines.push('');
 lines.push(`const HOW_TO_PLAY_URL = '${HOW_TO_PLAY_URL}';`);
 lines.push(`const TRAIT_LIST_URL = '${TRAIT_LIST_URL}';`);
+lines.push(`const REALM_RULES_URL = '${REALM_RULES_URL}';`);
 lines.push('');
 lines.push(`const PLAYBOOK_URL = ${j(playbookUrl)};`);
 lines.push('');
@@ -259,7 +263,7 @@ lines.push('/** Site URL for a gear/coin entry by name, or null. */');
 lines.push('function gearUrlFor(name) { return GEAR_URL[normalizeName(name)] || null; }');
 lines.push('');
 lines.push('module.exports = {');
-lines.push('\tBASE, HOW_TO_PLAY_URL, TRAIT_LIST_URL,');
+lines.push('\tBASE, HOW_TO_PLAY_URL, TRAIT_LIST_URL, REALM_RULES_URL,');
 lines.push('\tPLAYBOOK_URL, PLAYBOOK_ANCHORS, CORE_MOVE_URL, PLAYBOOK_MOVE_URL, PLAYBOOK_MOVE_ANY,');
 lines.push('\tINSERT_URL, ARCANA_URL, GEAR_URL, SETTING_URL, STEADING_URL, WORLD_URL, ASSET_URL,');
 lines.push('\tnormalizeName, playbookUrl, backgroundUrl, instinctUrl, playbookMovesUrl, moveUrl, assetUrl, traitUrl,');
