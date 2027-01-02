@@ -1,6 +1,14 @@
 # Rhune Bot — Code Audit / Tech-Debt Log
 
-> **Status:** IN PROGRESS — read-through phase. No code changes yet.
+> **Status:** the read-through below is **historical** — it was taken against the
+> pre-rebuild codebase (commit `32ce63d`, 2026-09-18). The B1–B4 rebuild
+> (2027-01-01) retired most of the files it names: `playbooks.js`, `traits*`,
+> `create_wizard.js`, `inv.js`, `outfit.js`, `pbta_roll_strip.js`, and the
+> per-item inventory backend are **gone**. Treat the **findings log** as a
+> record of what was found and fixed; treat the **baseline numbers** and
+> **FILE MAP** below as a snapshot of that earlier state, not the current tree.
+> Current architecture: `README.md` · `IMPLEMENTATION_PLAN.md`.
+>
 > **Started:** 2026-09-18 (Fri evening, after deploy of PR #34 — machine ver 26)
 > **Scope:** Bot source code + tests only (per Kaia). Excludes `rhune-ttrpg` vault.
 > **Method:** Report-first. Log findings here; triage with Kaia before fixing. Mark potential bugs/edge cases clearly so we can write confirmation tests *before* any big fix.
@@ -15,10 +23,13 @@
 - **[DOC]** — README / docs inaccurate
 - **[TEST]** — missing coverage / uncovered path
 
-## Baseline numbers
+## Baseline numbers *(as of 2026-09-18 — historical)*
 - Total JS: ~7,833 lines, 32 source files.
 - Heaviest: `lib/playbooks.js` (1502, data), `index.js` (1151), `commands/char.js` (1011), `lib/create_wizard.js` (505), `commands/roll.js` (379), `lib/moves_data.js` (348).
 - Tests: 33 passing (6 files).
+
+> Current (2027-01-01): ~32 source files, **127 tests passing**; playbooks /
+> traits / create_wizard / inv / outfit are gone.
 
 ---
 

@@ -2,6 +2,12 @@
 
 *Prepared by Kane · 2026-12-24 · for Kaia's calls. Companion to the rules vault's `BOT-SCOPE.md`.*
 
+> **Status (2027-01-01): DONE.** All four phases shipped on the
+> `feat/b2-realm-sheet` branch — B1 (asset character model) · B2 (realm sheet) ·
+> B3 (moves refresh) · B4 (dice). 127 tests passing, lint clean. This brief is
+> kept as the plan of record; see `IMPLEMENTATION_PLAN.md` for the current state
+> and the remaining open items (deploy the rebuild; create `rhune_realms`).
+
 ---
 
 ## 0. Where this comes from
